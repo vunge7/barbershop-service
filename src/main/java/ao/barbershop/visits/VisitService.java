@@ -139,8 +139,11 @@ public class VisitService {
     public VisitView voidVisit(UUID id, String reason) {
         Visit visit = load(id);
         periods.checkOpen(visit.getVisitedAt());
+        // A anulação conta no caixa do dia em que é feita: esse dia também tem de estar aberto
+        Instant now = clock.instant();
+        periods.checkDayOpen(periods.dateOf(now));
         VisitView before = toView(visit);
-        visit.voidVisit(reason);
+        visit.voidVisit(reason, currentUser.currentUserId().orElse(null), now);
         VisitView after = toView(visit);
         audit.record(AUDIT_ENTITY, visit.getId(), AuditAction.VOID, before, after);
         events.publishEvent(new VisitsChangedEvent(periods.periodOf(visit.getVisitedAt())));
@@ -233,6 +236,11 @@ public class VisitService {
         rows.sort(Comparator.comparing(PaymentSummary.Row::total).reversed());
         BigDecimal total = rows.stream().map(PaymentSummary.Row::total).reduce(Money.ZERO, BigDecimal::add);
         return new PaymentSummary(from, to, rows, total);
+    }
+
+    /** Atendimentos anulados num dia (pela data da anulação), para o caixa diário. */
+    public List<VisitView> voidedOn(LocalDate date) {
+        return toViews(visits.voidedBetween(periods.startOf(date), periods.startOf(date.plusDays(1))));
     }
 
     /** Receita do mês (atendimentos COMPLETED) por profissional, para o fecho. */
@@ -352,7 +360,8 @@ public class VisitService {
                 .collect(Collectors.toSet());
         Map<UUID, Customer> customerById = customers.findAllById(customerIds).stream()
                 .collect(Collectors.toMap(Customer::getId, Function.identity()));
-        Map<UUID, String> userNames = users.namesById(found.stream().map(Visit::getCreatedBy)
+        Map<UUID, String> userNames = users.namesById(found.stream()
+                .flatMap(v -> java.util.stream.Stream.of(v.getCreatedBy(), v.getVoidedBy()))
                 .filter(java.util.Objects::nonNull).collect(Collectors.toSet()));
         return found.stream().map(v -> new VisitView(
                 v.getId(),
@@ -363,8 +372,10 @@ public class VisitService {
                 Optional.ofNullable(customerById.get(v.getCustomerId())).map(Customer::getName).orElse(null),
                 v.getItems().stream().map(i -> new VisitView.Item(i.getServiceId(),
                         serviceNames.getOrDefault(i.getServiceId(), "—"), i.getPrice())).toList(),
-                v.getTotal(), v.getPaymentMethod(), v.getStatus(), v.getVoidReason(), v.getCreatedBy(),
-                userNames.get(v.getCreatedBy()), v.getReceiptKey() != null
+                v.getTotal(), v.getPaymentMethod(), v.getStatus(), v.getVoidReason(),
+                v.getVoidedAt() == null ? null : v.getVoidedAt().atZone(periods.zone()).toOffsetDateTime(),
+                v.getVoidedBy() == null ? null : userNames.get(v.getVoidedBy()),
+                v.getCreatedBy(), userNames.get(v.getCreatedBy()), v.getReceiptKey() != null
         )).toList();
     }
 }

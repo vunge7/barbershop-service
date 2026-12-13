@@ -40,13 +40,15 @@ public class LoanController {
             @NotNull @DecimalMin(value = "0.00", inclusive = false) @Digits(integer = 12, fraction = 2) BigDecimal amount,
             @NotNull LocalDate loanDate,
             Envelope envelope,
-            @Size(max = 200) String description) {
+            @Size(max = 200) String description,
+            Boolean inCash) {
     }
 
     public record RepaymentRequest(
             @NotNull @DecimalMin(value = "0.00", inclusive = false) @Digits(integer = 12, fraction = 2) BigDecimal amount,
             @NotNull LocalDate repaymentDate,
-            @Size(max = 200) String description) {
+            @Size(max = 200) String description,
+            Boolean inCash) {
     }
 
     private final LoanService service;
@@ -69,7 +71,7 @@ public class LoanController {
     @ResponseStatus(HttpStatus.CREATED)
     public LoanView create(@Valid @RequestBody LoanRequest request) {
         return service.create(new LoanInput(request.partnerId(), request.lenderName(), request.amount(),
-                request.loanDate(), request.envelope(), request.description()));
+                request.loanDate(), request.envelope(), request.description(), Boolean.TRUE.equals(request.inCash())));
     }
 
     @DeleteMapping("/{id}")
@@ -81,7 +83,8 @@ public class LoanController {
     @PostMapping("/{id}/repayments")
     @ResponseStatus(HttpStatus.CREATED)
     public RepaymentView repay(@PathVariable UUID id, @Valid @RequestBody RepaymentRequest request) {
-        return service.repay(id, request.amount(), request.repaymentDate(), request.description());
+        return service.repay(id, request.amount(), request.repaymentDate(), request.description(),
+                Boolean.TRUE.equals(request.inCash()));
     }
 
     @DeleteMapping("/{id}/repayments/{repaymentId}")

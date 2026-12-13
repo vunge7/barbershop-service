@@ -16,6 +16,8 @@ public interface LoanRepaymentRepository extends TenantRepository<LoanRepayment>
 
     List<LoanRepayment> findByLoanId(UUID loanId);
 
+    List<LoanRepayment> findByRepaymentDateOrderByCreatedAtAsc(LocalDate repaymentDate);
+
     boolean existsByLoanId(UUID loanId);
 
     /** Total reembolsado até uma data (inclusive); null se não houver nenhum. */

@@ -36,6 +36,9 @@ public class Advance extends TenantEntity {
 
     private String description;
 
+    @Column(name = "in_cash", nullable = false, updatable = false)
+    private boolean inCash;
+
     @Column(name = "created_by", updatable = false)
     private UUID createdBy;
 
@@ -43,12 +46,13 @@ public class Advance extends TenantEntity {
     }
 
     public Advance(UUID partnerId, UUID professionalId, BigDecimal amount, LocalDate advanceDate, String description,
-                   UUID createdBy) {
+                   boolean inCash, UUID createdBy) {
         this.partnerId = partnerId;
         this.professionalId = professionalId;
         this.amount = Money.normalize(amount);
         this.advanceDate = advanceDate;
         this.description = description;
+        this.inCash = inCash;
         this.createdBy = createdBy;
     }
 
@@ -58,5 +62,6 @@ public class Advance extends TenantEntity {
     public BigDecimal getAmount() { return amount; }
     public LocalDate getAdvanceDate() { return advanceDate; }
     public String getDescription() { return description; }
+    public boolean isInCash() { return inCash; }
     public UUID getCreatedBy() { return createdBy; }
 }

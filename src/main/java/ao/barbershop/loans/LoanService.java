@@ -38,15 +38,17 @@ public class LoanService {
     public static final String AUDIT_ENTITY = "Loan";
     public static final String AUDIT_ENTITY_REPAYMENT = "LoanRepayment";
 
+    /** inCash: o dinheiro entrou na gaveta do caixa diário. */
     public record LoanInput(UUID partnerId, String lenderName, BigDecimal amount, LocalDate loanDate,
-                            Envelope envelope, String description) {
+                            Envelope envelope, String description, boolean inCash) {
     }
 
-    public record RepaymentView(UUID id, UUID loanId, BigDecimal amount, LocalDate repaymentDate, String description) {
+    public record RepaymentView(UUID id, UUID loanId, BigDecimal amount, LocalDate repaymentDate, String description,
+                                boolean inCash) {
     }
 
     public record LoanView(UUID id, UUID partnerId, String lenderName, String name, BigDecimal amount,
-                           LocalDate loanDate, Envelope envelope, String description, BigDecimal repaid,
+                           LocalDate loanDate, Envelope envelope, String description, boolean inCash, BigDecimal repaid,
                            BigDecimal outstanding, LoanStatus status, List<RepaymentView> repayments) {
     }
 
@@ -91,6 +93,16 @@ public class LoanService {
         return toView(load(id), repaymentsOf(id), partnerNames());
     }
 
+    /** Empréstimos recebidos num dia, para o caixa diário. */
+    public List<LoanView> loansOn(LocalDate date) {
+        return list(null).stream().filter(l -> l.loanDate().equals(date)).toList();
+    }
+
+    /** Reembolsos feitos num dia, para o caixa diário. */
+    public List<RepaymentView> repaymentsOn(LocalDate date) {
+        return repayments.findByRepaymentDateOrderByCreatedAtAsc(date).stream().map(LoanService::toView).toList();
+    }
+
     public LoanTotals totalsUntil(YearMonth period) {
         LocalDate end = period.atEndOfMonth();
         return new LoanTotals(Money.normalize(loans.totalUntil(end)), Money.normalize(repayments.totalUntil(end)));
@@ -108,7 +120,7 @@ public class LoanService {
         }
         Envelope envelope = input.envelope() == null ? Envelope.EXPENSES : input.envelope();
         Loan loan = loans.save(new Loan(input.partnerId(), lenderName, input.amount(), input.loanDate(), envelope,
-                blankToNull(input.description()), currentUser.currentUserId().orElse(null)));
+                blankToNull(input.description()), input.inCash(), currentUser.currentUserId().orElse(null)));
         envelopes.recordLoan(loan.getId(), envelope, loan.getAmount(), loan.getLoanDate());
         LoanView view = get(loan.getId());
         audit.record(AUDIT_ENTITY, loan.getId(), AuditAction.CREATE, null, view);
@@ -129,7 +141,7 @@ public class LoanService {
     }
 
     @Transactional
-    public RepaymentView repay(UUID loanId, BigDecimal amount, LocalDate date, String description) {
+    public RepaymentView repay(UUID loanId, BigDecimal amount, LocalDate date, String description, boolean inCash) {
         Loan loan = loans.lockById(loanId).orElseThrow(LoanService::notFound);
         periods.checkOpen(date);
         if (date.isBefore(loan.getLoanDate())) {
@@ -141,7 +153,7 @@ public class LoanService {
             throw new BusinessRuleException("O reembolso excede o valor em dívida: " + Money.format(outstanding) + ".");
         }
         LoanRepayment repayment = repayments.save(new LoanRepayment(loanId, value, date, blankToNull(description),
-                currentUser.currentUserId().orElse(null)));
+                inCash, currentUser.currentUserId().orElse(null)));
         envelopes.recordLoanRepayment(repayment.getId(), loan.getEnvelope(), value, date);
         RepaymentView view = toView(repayment);
         audit.record(AUDIT_ENTITY_REPAYMENT, repayment.getId(), AuditAction.CREATE, null, view);
@@ -184,12 +196,13 @@ public class LoanService {
                 ? partnerNames.getOrDefault(l.getPartnerId(), "—") + " (sócio)"
                 : l.getLenderName();
         return new LoanView(l.getId(), l.getPartnerId(), l.getLenderName(), name, l.getAmount(), l.getLoanDate(),
-                l.getEnvelope(), l.getDescription(), repaid, outstanding,
+                l.getEnvelope(), l.getDescription(), l.isInCash(), repaid, outstanding,
                 outstanding.signum() > 0 ? LoanStatus.OUTSTANDING : LoanStatus.REPAID, paid);
     }
 
     private static RepaymentView toView(LoanRepayment r) {
-        return new RepaymentView(r.getId(), r.getLoanId(), r.getAmount(), r.getRepaymentDate(), r.getDescription());
+        return new RepaymentView(r.getId(), r.getLoanId(), r.getAmount(), r.getRepaymentDate(), r.getDescription(),
+                r.isInCash());
     }
 
     private static String blankToNull(String value) {

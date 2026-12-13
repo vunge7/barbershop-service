@@ -55,6 +55,12 @@ public class Visit extends TenantEntity {
     @Column(name = "void_reason")
     private String voidReason;
 
+    @Column(name = "voided_at")
+    private Instant voidedAt;
+
+    @Column(name = "voided_by")
+    private UUID voidedBy;
+
     @Column(name = "receipt_key")
     private String receiptKey;
 
@@ -97,13 +103,15 @@ public class Visit extends TenantEntity {
         this.total = items.stream().map(VisitItem::getPrice).reduce(Money.ZERO, BigDecimal::add);
     }
 
-    public void voidVisit(String reason) {
+    public void voidVisit(String reason, UUID by, Instant at) {
         ensureNotVoided();
         if (reason == null || reason.isBlank()) {
             throw new BusinessRuleException("Indique o motivo da anulação.");
         }
         this.status = VisitStatus.VOIDED;
         this.voidReason = reason.trim();
+        this.voidedBy = by;
+        this.voidedAt = at;
     }
 
     public void setReceiptKey(String receiptKey) {
@@ -124,6 +132,8 @@ public class Visit extends TenantEntity {
     public PaymentMethod getPaymentMethod() { return paymentMethod; }
     public VisitStatus getStatus() { return status; }
     public String getVoidReason() { return voidReason; }
+    public Instant getVoidedAt() { return voidedAt; }
+    public UUID getVoidedBy() { return voidedBy; }
     public String getReceiptKey() { return receiptKey; }
     public UUID getCreatedBy() { return createdBy; }
     public Instant getCreatedAt() { return createdAt; }

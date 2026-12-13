@@ -45,6 +45,9 @@ public class Loan extends TenantEntity {
 
     private String description;
 
+    @Column(name = "in_cash", nullable = false, updatable = false)
+    private boolean inCash;
+
     @Column(name = "created_by", updatable = false)
     private UUID createdBy;
 
@@ -58,13 +61,14 @@ public class Loan extends TenantEntity {
     }
 
     public Loan(UUID partnerId, String lenderName, BigDecimal amount, LocalDate loanDate, Envelope envelope,
-                String description, UUID createdBy) {
+                String description, boolean inCash, UUID createdBy) {
         this.partnerId = partnerId;
         this.lenderName = lenderName;
         this.amount = Money.normalize(amount);
         this.loanDate = loanDate;
         this.envelope = envelope;
         this.description = description;
+        this.inCash = inCash;
         this.createdBy = createdBy;
     }
 
@@ -75,5 +79,6 @@ public class Loan extends TenantEntity {
     public LocalDate getLoanDate() { return loanDate; }
     public Envelope getEnvelope() { return envelope; }
     public String getDescription() { return description; }
+    public boolean isInCash() { return inCash; }
     public UUID getCreatedBy() { return createdBy; }
 }
