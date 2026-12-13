@@ -43,6 +43,9 @@ public class Expense extends TenantEntity {
     @Column(nullable = false)
     private Envelope envelope;
 
+    @Column(name = "in_cash", nullable = false)
+    private boolean inCash;
+
     @Column(name = "receipt_key")
     private String receiptKey;
 
@@ -66,12 +69,14 @@ public class Expense extends TenantEntity {
         this.recurringExpenseId = recurringExpenseId;
     }
 
-    public void define(UUID categoryId, String description, BigDecimal amount, LocalDate expenseDate, Envelope envelope) {
+    public void define(UUID categoryId, String description, BigDecimal amount, LocalDate expenseDate, Envelope envelope,
+                       boolean inCash) {
         this.categoryId = categoryId;
         this.description = description;
         this.amount = Money.normalize(amount);
         this.expenseDate = expenseDate;
         this.envelope = envelope;
+        this.inCash = inCash;
     }
 
     public void setReceiptKey(String receiptKey) {
@@ -84,6 +89,7 @@ public class Expense extends TenantEntity {
     public BigDecimal getAmount() { return amount; }
     public LocalDate getExpenseDate() { return expenseDate; }
     public Envelope getEnvelope() { return envelope; }
+    public boolean isInCash() { return inCash; }
     public String getReceiptKey() { return receiptKey; }
     public UUID getRecurringExpenseId() { return recurringExpenseId; }
     public UUID getCreatedBy() { return createdBy; }

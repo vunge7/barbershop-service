@@ -22,6 +22,14 @@ public interface VisitRepository extends TenantRepository<Visit> {
     List<Visit> search(@Param("from") Instant from, @Param("to") Instant to,
                        @Param("professionalId") UUID professionalId, @Param("status") VisitStatus status);
 
+    /** Atendimentos anulados num intervalo (pela data da anulação, não do atendimento). */
+    @Query("""
+            select v from Visit v
+            where v.status = ao.barbershop.visits.domain.VisitStatus.VOIDED
+              and v.voidedAt >= :from and v.voidedAt < :to
+            order by v.voidedAt desc""")
+    List<Visit> voidedBetween(@Param("from") Instant from, @Param("to") Instant to);
+
     /** Receita (atendimentos COMPLETED) por profissional num intervalo: linhas [professionalId, total, count]. */
     @Query("""
             select v.professionalId, sum(v.total), count(v) from Visit v

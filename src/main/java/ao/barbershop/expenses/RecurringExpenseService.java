@@ -94,7 +94,7 @@ public class RecurringExpenseService {
                 continue;
             }
             expenseService.create(new ExpenseService.ExpenseInput(item.getCategoryId(), item.getDescription(),
-                    item.getAmount(), item.dateIn(period), item.getEnvelope()), null, item.getId());
+                    item.getAmount(), item.dateIn(period), item.getEnvelope(), false), null, item.getId());
             created++;
         }
         return new GenerateResult(created, skipped);

@@ -38,8 +38,9 @@ public class ExpenseService {
 
     private static final Logger log = LoggerFactory.getLogger(ExpenseService.class);
 
+    /** inCash: paga em numerário (sai da gaveta do caixa diário). */
     public record ExpenseInput(UUID categoryId, String description, BigDecimal amount, LocalDate expenseDate,
-                               Envelope envelope) {
+                               Envelope envelope, boolean inCash) {
     }
 
     private final ExpenseRepository expenses;
@@ -88,11 +89,16 @@ public class ExpenseService {
     /** Usado também pela geração das despesas recorrentes (sem utilizador). */
     @Transactional
     public ExpenseView create(ExpenseInput input, UUID createdBy, UUID recurringExpenseId) {
-        periods.checkOpen(input.expenseDate());
+        if (recurringExpenseId == null) {
+            periods.checkOpen(input.expenseDate());
+        } else {
+            // As recorrentes (sem numerário) podem ser geradas com atraso para um dia já com o caixa fechado
+            periods.checkOpen(YearMonth.from(input.expenseDate()));
+        }
         ExpenseCategory category = categories.get(input.categoryId());
         Expense expense = new Expense(createdBy, recurringExpenseId);
         expense.define(category.getId(), input.description().trim(), input.amount(), input.expenseDate(),
-                input.envelope() == null ? category.getDefaultEnvelope() : input.envelope());
+                input.envelope() == null ? category.getDefaultEnvelope() : input.envelope(), input.inCash());
         expenses.save(expense);
         envelopes.recordExpense(expense.getId(), expense.getEnvelope(), expense.getAmount(), expense.getExpenseDate());
         ExpenseView view = get(expense.getId());
@@ -108,7 +114,7 @@ public class ExpenseService {
         periods.checkOpen(input.expenseDate());
         ExpenseCategory category = categories.get(input.categoryId());
         expense.define(category.getId(), input.description().trim(), input.amount(), input.expenseDate(),
-                input.envelope() == null ? category.getDefaultEnvelope() : input.envelope());
+                input.envelope() == null ? category.getDefaultEnvelope() : input.envelope(), input.inCash());
         envelopes.recordExpense(expense.getId(), expense.getEnvelope(), expense.getAmount(), expense.getExpenseDate());
         ExpenseView after = get(id);
         audit.record(AUDIT_ENTITY, expense.getId(), AuditAction.UPDATE, before, after);
@@ -176,7 +182,7 @@ public class ExpenseService {
                 .filter(java.util.Objects::nonNull).collect(Collectors.toSet()));
         return found.stream().map(e -> new ExpenseView(e.getId(), e.getCategoryId(),
                 names.getOrDefault(e.getCategoryId(), "—"), e.getDescription(), e.getAmount(), e.getExpenseDate(),
-                e.getEnvelope(), e.getReceiptKey() != null, e.getRecurringExpenseId(), e.getCreatedBy(),
+                e.getEnvelope(), e.isInCash(), e.getReceiptKey() != null, e.getRecurringExpenseId(), e.getCreatedBy(),
                 e.getCreatedBy() == null ? null : userNames.get(e.getCreatedBy()))).toList();
     }
 }

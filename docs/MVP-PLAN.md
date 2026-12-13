@@ -125,6 +125,31 @@ repayments are not edited (delete and record again, like advances).
       Multicaixa Express) and for every expense; the API accepts it in a second request, so it can also be
       attached later (e.g. to expenses generated from recurring ones).
 
+## Phase 9 — Daily cash register (`cashregister`)
+
+Requested by the shop: open the register in the morning with a change float, close it at night by counting the
+cash, and see the whole day in one report.
+
+- [x] `cash_session` (`V12__cash_register.sql`): one per day, `OPEN` → `CLOSED`, opening float, counted cash,
+      expected cash, difference and notes; `in_cash` on expenses, advances, loans and repayments; `voided_at` and
+      `voided_by` on visits (backfilled from `audit_log`).
+- [x] Day lock (`shared/period/DayLock`): `PeriodGuard.checkOpen` also refuses a day whose register is `CLOSED`, so
+      visits, expenses, advances, loans and repayments of that day can't be created, changed, voided or deleted.
+      A void also needs today's register open, because it counts on the day it is made.
+- [x] `/api/v1/cash-sessions/{date}` (report), `/open`, `/close` for `PARTNER`, `MANAGER`, `CASHIER`; `/reopen`
+      (with a reason) for `PARTNER` and `MANAGER`; all audited (`OPEN`, `CLOSE`, `REOPEN`).
+- [x] Report: services attended, income per payment method, production per professional with the day's advances,
+      advances, loans and repayments, expenses, voids, and the drawer (expected cash).
+- [x] Web app: "Dia" tab on the "Caixa" screen and an "Em numerário" option on the forms (in `barbershop-saas`).
+
+**Acceptance:** `CashRegisterIT` (report and drawer, closed-day lock and reopen, voids by day, opening rules,
+recurring expenses on a closed day, roles, tenant isolation) and `CashSessionTest`.
+
+**Assumptions:** recording visits does not require an open register; generated recurring expenses (never cash)
+respect only the month lock, since they can be generated late for a day already closed; deleted expenses, advances
+and loans leave the report (they stay in `audit_log`); the change float suggested for a day is the counted cash of
+the last closed day.
+
 ---
 
 ## Open decisions (use the default until answered)
@@ -139,5 +164,5 @@ repayments are not edited (delete and record again, like advances).
 
 ## Out of MVP scope (do not build yet)
 
-Daily cash register, materials stock, product sales, online booking, WhatsApp/SMS notifications,
+Materials stock, product sales, online booking, WhatsApp/SMS notifications,
 AGT invoicing, SaaS plans and billing, multiple branches.

@@ -29,7 +29,7 @@ public class AdvanceService {
     public static final String AUDIT_ENTITY = "Advance";
 
     public record AdvanceView(UUID id, UUID partnerId, UUID professionalId, String name, BigDecimal amount,
-                              LocalDate advanceDate, String description) {
+                              LocalDate advanceDate, String description, boolean inCash) {
     }
 
     private final AdvanceRepository advances;
@@ -50,8 +50,12 @@ public class AdvanceService {
     }
 
     public List<AdvanceView> list(YearMonth period) {
-        return advances.findByAdvanceDateBetweenOrderByAdvanceDateAsc(period.atDay(1), period.atEndOfMonth())
-                .stream().map(this::toView).toList();
+        return listBetween(period.atDay(1), period.atEndOfMonth());
+    }
+
+    /** Adiantamentos entre duas datas (inclusive), do mais antigo para o mais recente. */
+    public List<AdvanceView> listBetween(LocalDate from, LocalDate to) {
+        return advances.findByAdvanceDateBetweenOrderByAdvanceDateAsc(from, to).stream().map(this::toView).toList();
     }
 
     /** Totais do mês por sócio e por profissional, para o cálculo do fecho. */
@@ -74,7 +78,8 @@ public class AdvanceService {
     }
 
     @Transactional
-    public AdvanceView create(UUID partnerId, UUID professionalId, BigDecimal amount, LocalDate date, String description) {
+    public AdvanceView create(UUID partnerId, UUID professionalId, BigDecimal amount, LocalDate date, String description,
+                              boolean inCash) {
         if ((partnerId == null) == (professionalId == null)) {
             throw new BusinessRuleException("Indique o sócio ou o profissional (só um).");
         }
@@ -85,7 +90,7 @@ public class AdvanceService {
             professionals.get(professionalId);
         }
         Advance advance = advances.save(new Advance(partnerId, professionalId, Money.normalize(amount), date,
-                description, currentUser.currentUserId().orElse(null)));
+                description, inCash, currentUser.currentUserId().orElse(null)));
         AdvanceView view = toView(advance);
         audit.record(AUDIT_ENTITY, advance.getId(), AuditAction.CREATE, null, view);
         return view;
@@ -104,6 +109,6 @@ public class AdvanceService {
                 ? partners.get(a.getPartnerId()).name() + " (sócio)"
                 : professionals.get(a.getProfessionalId()).name();
         return new AdvanceView(a.getId(), a.getPartnerId(), a.getProfessionalId(), name, a.getAmount(),
-                a.getAdvanceDate(), a.getDescription());
+                a.getAdvanceDate(), a.getDescription(), a.isInCash());
     }
 }

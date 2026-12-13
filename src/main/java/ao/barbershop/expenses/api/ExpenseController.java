@@ -47,10 +47,11 @@ public class ExpenseController {
             @NotBlank @Size(max = 200) String description,
             @NotNull @DecimalMin(value = "0.00", inclusive = false) @Digits(integer = 12, fraction = 2) BigDecimal amount,
             @NotNull LocalDate expenseDate,
-            Envelope envelope) {
+            Envelope envelope,
+            Boolean inCash) {
 
         ExpenseInput toInput() {
-            return new ExpenseInput(categoryId, description, amount, expenseDate, envelope);
+            return new ExpenseInput(categoryId, description, amount, expenseDate, envelope, Boolean.TRUE.equals(inCash));
         }
     }
 

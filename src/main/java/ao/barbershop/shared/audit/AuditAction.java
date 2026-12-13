@@ -8,5 +8,7 @@ public enum AuditAction {
     CALCULATE,
     SUBMIT,
     APPROVE,
-    CLOSE
+    CLOSE,
+    OPEN,
+    REOPEN
 }

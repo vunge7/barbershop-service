@@ -48,6 +48,7 @@ The execution plan is in `docs/MVP-PLAN.md`. Work one phase at a time, in order.
 │   ├── expenses/           # expenses, categories, envelopes, recurring expenses
 │   ├── closing/            # split rules, advances, monthly closing
 │   ├── loans/              # loans that top up the cash, and their repayments
+│   ├── cashregister/       # daily cash register: opening, closing, day report
 │   └── reports/
 └── scripts/                # tests and dev stack on the VPS Docker
 ```
@@ -86,6 +87,13 @@ A module calls another only through that module's public service, never through 
 - **Monthly closing**: statuses `OPEN` → `PENDING_APPROVAL` → `CLOSED`. It can be recalculated while not `CLOSED`
   without duplicating lines. On close: store `rules_snapshot` (JSONB), lock the period's records; later
   corrections go in as adjustments in the next month.
+- **Daily cash register**: each day has at most one register, opened with a change float and closed with the
+  cash counted. Expected cash = float + `CASH` visits (`COMPLETED`) − cash expenses − cash advances + cash loans −
+  cash repayments (`in_cash` on each record). A difference between counted and expected needs notes. A `CLOSED` day
+  is locked like a closed month (visits, expenses, advances, loans and repayments dated that day), except generated
+  recurring expenses, which are never cash. `PARTNER`, `MANAGER` and `CASHIER` open and close; only `PARTNER` and
+  `MANAGER` reopen, with a reason. A void counts on the day it is made (`voided_at`), so that day must be open too.
+  Recording visits does not require an open register.
 - **Rounding**: `BigDecimal`, scale 2, `RoundingMode.HALF_EVEN`. The rounding difference goes to the `EXPENSES`
   envelope so the lines always add up to the revenue.
 - Example that must pass in tests: revenue 1,500,000.00 → professionals 600,000.00; partner A 300,000.00;
@@ -118,15 +126,16 @@ A module calls another only through that module's public service, never through 
 | `professional` | id, tenant_id, user_id, specialty, pay_type, active |
 | `service` | id, tenant_id, name, category, price, duration_min, active |
 | `customer` | id, tenant_id, name, phone |
-| `visit` | id, tenant_id, professional_id, customer_id, visited_at, total, payment_method, status, void_reason, receipt_key, created_by |
+| `visit` | id, tenant_id, professional_id, customer_id, visited_at, total, payment_method, status, void_reason, voided_at, voided_by, receipt_key, created_by |
 | `visit_item` | id, visit_id, service_id, price |
 | `expense_category` | id, tenant_id, name, type (`FIXED`/`VARIABLE`), default_envelope |
-| `expense` | id, tenant_id, category_id, description, amount, expense_date, envelope, receipt_key, recurring_expense_id, created_by |
+| `expense` | id, tenant_id, category_id, description, amount, expense_date, envelope, in_cash, receipt_key, recurring_expense_id, created_by |
 | `recurring_expense` | id, tenant_id, category_id, description, amount, day_of_month, envelope, active |
 | `envelope_movement` | id, tenant_id, envelope, type (`IN`/`OUT`), amount, movement_date, reference_type, reference_id |
-| `advance` | id, tenant_id, partner_id, professional_id, amount, advance_date, description |
-| `loan` | id, tenant_id, partner_id, lender_name, amount, loan_date, envelope, description, created_by |
-| `loan_repayment` | id, tenant_id, loan_id, amount, repayment_date, description, created_by |
+| `advance` | id, tenant_id, partner_id, professional_id, amount, advance_date, description, in_cash |
+| `loan` | id, tenant_id, partner_id, lender_name, amount, loan_date, envelope, description, in_cash, created_by |
+| `loan_repayment` | id, tenant_id, loan_id, amount, repayment_date, description, in_cash, created_by |
+| `cash_session` | id, tenant_id, business_date, status, opening_float, opened_by, opened_at, counted_cash, expected_cash, difference, closing_notes, closed_by, closed_at |
 | `split_rule` | id, tenant_id, destination, partner_id, professional_id, percentage, valid_from, valid_to |
 | `monthly_closing` | id, tenant_id, period (`YYYY-MM`), revenue, status, rules_snapshot, closed_at |
 | `closing_approval` | closing_id, partner_id, approved_at |

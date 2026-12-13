@@ -36,7 +36,8 @@ public class AdvanceController {
             UUID professionalId,
             @NotNull @DecimalMin(value = "0.00", inclusive = false) @Digits(integer = 12, fraction = 2) BigDecimal amount,
             @NotNull LocalDate advanceDate,
-            @Size(max = 200) String description) {
+            @Size(max = 200) String description,
+            Boolean inCash) {
     }
 
     private final AdvanceService service;
@@ -56,7 +57,7 @@ public class AdvanceController {
     @ResponseStatus(HttpStatus.CREATED)
     public AdvanceView create(@Valid @RequestBody AdvanceRequest request) {
         return service.create(request.partnerId(), request.professionalId(), request.amount(), request.advanceDate(),
-                request.description());
+                request.description(), Boolean.TRUE.equals(request.inCash()));
     }
 
     @DeleteMapping("/{id}")
