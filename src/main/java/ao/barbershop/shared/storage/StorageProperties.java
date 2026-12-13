@@ -1,4 +1,4 @@
-package ao.barbershop.expenses.infra;
+package ao.barbershop.shared.storage;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 

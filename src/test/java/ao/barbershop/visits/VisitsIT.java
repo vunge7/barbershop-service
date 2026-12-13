@@ -5,11 +5,14 @@ import ao.barbershop.shared.audit.AuditLog;
 import ao.barbershop.shared.audit.AuditService;
 import ao.barbershop.shared.tenant.TenantContext;
 import ao.barbershop.support.ApiTest;
+import ao.barbershop.support.InMemoryReceiptStorage;
 import ao.barbershop.support.TenantFixture;
 import ao.barbershop.support.TestPeriodLock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import java.time.YearMonth;
@@ -20,6 +23,8 @@ import static ao.barbershop.support.TestUsers.managerA;
 import static ao.barbershop.support.TestUsers.managerB;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.startsWith;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -29,6 +34,8 @@ class VisitsIT extends ApiTest {
     TestPeriodLock periodLock;
     @Autowired
     AuditService auditService;
+    @Autowired
+    InMemoryReceiptStorage storage;
 
     TenantFixture f;
 
@@ -257,6 +264,49 @@ class VisitsIT extends ApiTest {
         // Outro tenant não vê nada deste
         getJson("/api/v1/visits/by-payment-method?from=2026-11-03&to=2026-11-03", managerB())
                 .andExpect(jsonPath("$.total").value("0.00"));
+    }
+
+    private ResultActions uploadReceipt(String visitId, RequestPostProcessor user, MockMultipartFile file) throws Exception {
+        return mvc.perform(multipart("/api/v1/visits/" + visitId + "/receipt").file(file).with(user));
+    }
+
+    @Test
+    void receiptPhotoIsStoredUnderTheTenantPrefixAndServedWithAPresignedUrl() throws Exception {
+        String id = create(f.cashier(), visit(f.professional1Id(), "2026-12-01T10:00:00+01:00", f.haircutId()));
+        getJson("/api/v1/visits/" + id, f.manager()).andExpect(jsonPath("$.hasReceipt").value(false));
+        getJson("/api/v1/visits/" + id + "/receipt", f.manager()).andExpect(status().isNotFound());
+
+        uploadReceipt(id, f.cashier(), new MockMultipartFile("file", "talão multicaixa.jpg", "image/jpeg", new byte[]{1, 2, 3}))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasReceipt").value(true));
+        assertThat(storage.objects.keySet()).anySatisfy(key -> assertThat(key)
+                .startsWith(f.tenantId() + "/visit-receipts/" + id + "/").endsWith("talao_multicaixa.jpg"));
+
+        getJson("/api/v1/visits/" + id + "/receipt", f.cashier())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.url", startsWith("http://storage.test/" + f.tenantId())))
+                .andExpect(jsonPath("$.expiresInSeconds").value(300));
+        getJson("/api/v1/visits?from=2026-12-01&to=2026-12-01", f.manager()).andExpect(jsonPath("$[0].hasReceipt").value(true));
+
+        // Uma foto nova substitui a anterior
+        uploadReceipt(id, f.manager(), new MockMultipartFile("file", "outra.png", "image/png", new byte[]{4}))
+                .andExpect(status().isOk());
+        assertThat(storage.objects.keySet()).filteredOn(key -> key.contains("/visit-receipts/" + id + "/")).hasSize(1);
+
+        uploadReceipt(id, f.manager(), new MockMultipartFile("file", "virus.exe", "application/octet-stream", new byte[]{1}))
+                .andExpect(status().isUnprocessableEntity());
+        uploadReceipt(id, f.professionalUser(), new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1}))
+                .andExpect(status().isForbidden());
+        getJson("/api/v1/visits/" + id + "/receipt", f.professionalUser()).andExpect(status().isForbidden());
+        // Outro tenant não vê nem altera a foto
+        getJson("/api/v1/visits/" + id + "/receipt", managerB()).andExpect(status().isNotFound());
+        uploadReceipt(id, managerB(), new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1}))
+                .andExpect(status().isNotFound());
+
+        List<AuditLog> history = TenantContext.callAs(f.tenantId(),
+                () -> auditService.history("Visit", UUID.fromString(id)));
+        assertThat(history).extracting(AuditLog::getAction)
+                .containsExactly(AuditAction.CREATE, AuditAction.UPDATE, AuditAction.UPDATE);
     }
 
     @Test

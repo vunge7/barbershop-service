@@ -98,6 +98,16 @@ Done; the web app now lives in its own repository,
 
 **Acceptance:** `docker compose up -d --build` brings up the whole stack and the web app's flow works against it.
 
+## After the MVP — requests from the shop
+
+- [x] Income per payment method for a date range (`GET /visits/by-payment-method`): the day's totals on the
+      visits page and the month's on the dashboard.
+- [x] Expenses return the name of the user who recorded them (`createdByName`; empty for recurring ones).
+- [x] Photo of the payment receipt on visits (`POST/GET /visits/{id}/receipt`, stored like expense receipts).
+      Rule agreed with the shop: the web app requires the photo for non-cash visits (card, transfer,
+      Multicaixa Express) and for every expense; the API accepts it in a second request, so it can also be
+      attached later (e.g. to expenses generated from recurring ones).
+
 ---
 
 ## Open decisions (use the default until answered)

@@ -1,6 +1,6 @@
 package ao.barbershop.support;
 
-import ao.barbershop.expenses.infra.ReceiptStorage;
+import ao.barbershop.shared.storage.ReceiptStorage;
 
 import java.io.IOException;
 import java.io.InputStream;

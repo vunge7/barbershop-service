@@ -55,6 +55,9 @@ public class Visit extends TenantEntity {
     @Column(name = "void_reason")
     private String voidReason;
 
+    @Column(name = "receipt_key")
+    private String receiptKey;
+
     @Column(name = "created_by", updatable = false)
     private UUID createdBy;
 
@@ -103,6 +106,10 @@ public class Visit extends TenantEntity {
         this.voidReason = reason.trim();
     }
 
+    public void setReceiptKey(String receiptKey) {
+        this.receiptKey = receiptKey;
+    }
+
     private void ensureNotVoided() {
         if (status == VisitStatus.VOIDED) {
             throw new BusinessRuleException("Este atendimento está anulado e não pode ser alterado.");
@@ -117,6 +124,7 @@ public class Visit extends TenantEntity {
     public PaymentMethod getPaymentMethod() { return paymentMethod; }
     public VisitStatus getStatus() { return status; }
     public String getVoidReason() { return voidReason; }
+    public String getReceiptKey() { return receiptKey; }
     public UUID getCreatedBy() { return createdBy; }
     public Instant getCreatedAt() { return createdAt; }
     public List<VisitItem> getItems() { return List.copyOf(items); }

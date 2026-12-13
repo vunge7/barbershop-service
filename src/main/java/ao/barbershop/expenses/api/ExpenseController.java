@@ -4,6 +4,7 @@ import ao.barbershop.expenses.Envelope;
 import ao.barbershop.expenses.ExpenseService;
 import ao.barbershop.expenses.ExpenseService.ExpenseInput;
 import ao.barbershop.expenses.ExpenseView;
+import ao.barbershop.shared.storage.ReceiptLink;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
@@ -108,7 +109,7 @@ public class ExpenseController {
     /** URL pré-assinado (válido por poucos minutos) para ver o recibo. */
     @GetMapping("/{id}/receipt")
     public ReceiptUrlResponse receipt(@PathVariable UUID id) {
-        ExpenseService.ReceiptLink link = service.receiptLink(id);
+        ReceiptLink link = service.receiptLink(id);
         return new ReceiptUrlResponse(link.url(), link.validity().toSeconds());
     }
 }
