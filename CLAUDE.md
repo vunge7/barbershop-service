@@ -46,7 +46,8 @@ The execution plan is in `docs/MVP-PLAN.md`. Work one phase at a time, in order.
 │   ├── catalog/            # services offered and prices
 │   ├── visits/             # service visits (a customer served by a professional)
 │   ├── expenses/           # expenses, categories, envelopes, recurring expenses
-│   ├── closing/            # split rules, monthly closing
+│   ├── closing/            # split rules, advances, monthly closing
+│   ├── loans/              # loans that top up the cash, and their repayments
 │   └── reports/
 └── scripts/                # tests and dev stack on the VPS Docker
 ```
@@ -71,6 +72,12 @@ A module calls another only through that module's public service, never through 
   enough balance are skipped and retried by the daily job.
 - **A partner who also works as a professional** gets both lines: the professional share and the partner share.
 - **Advances** taken by partners and professionals are deducted at closing.
+- **Loans** top up the cash: the lender is a partner or a third party (free-text name), never both. The loan is an
+  `IN` movement in the envelope chosen on the loan (`EXPENSES` by default), so it can unblock expenses. Each
+  repayment is an `OUT` movement from that envelope, limited to the envelope's available balance and to the amount
+  still owed; the loan is `OUTSTANDING` until fully repaid, then `REPAID`. Loans do not enter the closing (a
+  partner's loan is not added to or deducted from their share). A loan can be deleted only without repayments and
+  while its money is still in the envelope. The cash report adds loans and subtracts repayments.
 - **Monthly closing**: statuses `OPEN` → `PENDING_APPROVAL` → `CLOSED`. It can be recalculated while not `CLOSED`
   without duplicating lines. On close: store `rules_snapshot` (JSONB), lock the period's records; later
   corrections go in as adjustments in the next month.
@@ -113,6 +120,8 @@ A module calls another only through that module's public service, never through 
 | `recurring_expense` | id, tenant_id, category_id, description, amount, day_of_month, envelope, active |
 | `envelope_movement` | id, tenant_id, envelope, type (`IN`/`OUT`), amount, movement_date, reference_type, reference_id |
 | `advance` | id, tenant_id, partner_id, professional_id, amount, advance_date, description |
+| `loan` | id, tenant_id, partner_id, lender_name, amount, loan_date, envelope, description, created_by |
+| `loan_repayment` | id, tenant_id, loan_id, amount, repayment_date, description, created_by |
 | `split_rule` | id, tenant_id, destination, partner_id, percentage, valid_from, valid_to |
 | `monthly_closing` | id, tenant_id, period (`YYYY-MM`), revenue, status, rules_snapshot, closed_at |
 | `closing_approval` | closing_id, partner_id, approved_at |

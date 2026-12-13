@@ -76,11 +76,7 @@ public class EnvelopeService {
         Optional<EnvelopeMovement> previous = movements.findByReferenceTypeAndReferenceId(ReferenceType.EXPENSE, expenseId);
         // Uma alteração que não aumenta a saída em nenhum mês (ex.: só a descrição) passa sempre
         if (previous.map(m -> increases(m, envelope, amount, date)).orElse(true)) {
-            BigDecimal available = available(envelope, date, previous.orElse(null));
-            if (amount.compareTo(available) > 0) {
-                throw new BusinessRuleException("Saldo insuficiente no envelope " + LABELS.get(envelope)
-                        + ": disponível " + Money.format(available.max(Money.ZERO)) + ".");
-            }
+            checkAvailable(envelope, amount, available(envelope, date, previous.orElse(null)));
         }
         previous.ifPresentOrElse(m -> m.update(envelope, amount, date),
                 () -> movements.save(new EnvelopeMovement(envelope, MovementType.OUT, amount, date,
@@ -90,6 +86,46 @@ public class EnvelopeService {
     @Transactional
     void removeExpense(UUID expenseId) {
         movements.findByReferenceTypeAndReferenceId(ReferenceType.EXPENSE, expenseId).ifPresent(movements::delete);
+    }
+
+    // Movimentos dos empréstimos (usados pelo módulo loans)
+    /** Entrada no envelope com o dinheiro de um empréstimo. */
+    @Transactional
+    public void recordLoan(UUID loanId, Envelope envelope, BigDecimal amount, LocalDate date) {
+        movements.save(new EnvelopeMovement(envelope, MovementType.IN, Money.normalize(amount), date,
+                ReferenceType.LOAN, loanId));
+    }
+
+    /** Retira a entrada de um empréstimo; recusa se o dinheiro já foi gasto (o envelope ficaria sem saldo). */
+    @Transactional
+    public void removeLoan(UUID loanId, Envelope envelope, BigDecimal amount, LocalDate date) {
+        BigDecimal available = available(envelope, date);
+        if (amount.compareTo(available) > 0) {
+            throw new BusinessRuleException("O dinheiro deste empréstimo já foi usado: o envelope " + LABELS.get(envelope)
+                    + " só tem " + Money.format(available.max(Money.ZERO)) + " disponíveis.");
+        }
+        movements.findByReferenceTypeAndReferenceId(ReferenceType.LOAN, loanId).ifPresent(movements::delete);
+    }
+
+    /** Saída do envelope para reembolsar um empréstimo; recusa tirar mais do que o saldo disponível. */
+    @Transactional
+    public void recordLoanRepayment(UUID repaymentId, Envelope envelope, BigDecimal amount, LocalDate date) {
+        checkAvailable(envelope, amount, available(envelope, date));
+        movements.save(new EnvelopeMovement(envelope, MovementType.OUT, Money.normalize(amount), date,
+                ReferenceType.LOAN_REPAYMENT, repaymentId));
+    }
+
+    @Transactional
+    public void removeLoanRepayment(UUID repaymentId) {
+        movements.findByReferenceTypeAndReferenceId(ReferenceType.LOAN_REPAYMENT, repaymentId)
+                .ifPresent(movements::delete);
+    }
+
+    private static void checkAvailable(Envelope envelope, BigDecimal amount, BigDecimal available) {
+        if (amount.compareTo(available) > 0) {
+            throw new BusinessRuleException("Saldo insuficiente no envelope " + LABELS.get(envelope)
+                    + ": disponível " + Money.format(available.max(Money.ZERO)) + ".");
+        }
     }
 
     /** Como available(envelope, date), mas devolvendo ao saldo a saída anterior da mesma despesa. */

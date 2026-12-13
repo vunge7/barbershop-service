@@ -98,6 +98,23 @@ Done; the web app now lives in its own repository,
 
 **Acceptance:** `docker compose up -d --build` brings up the whole stack and the web app's flow works against it.
 
+## Phase 8 — Loans and advances
+
+Advances already existed in the API (Phase 5); they had no screen in the web app.
+
+- [x] `loan` and `loan_repayment` (`V9__loans.sql`); envelope movements with reference `LOAN` / `LOAN_REPAYMENT`.
+- [x] Loan from a partner or a third party, credited to an envelope; repayments debit it, limited to the
+      envelope's available balance and to the amount owed; status `OUTSTANDING` → `REPAID`.
+- [x] `/api/v1/loans` (list, get, create, delete, repay, delete repayment) for `PARTNER` and `MANAGER`; audited;
+      blocked in `CLOSED` periods.
+- [x] Cash report: `loans`, `loanRepayments`, `loansOutstanding`; `cash = envelopes + owedToPeople` still holds.
+- [x] Web app: "Caixa" screen to record advances and loans (in `barbershop-saas`).
+
+**Acceptance:** `LoanIT` (envelope credit/debit, limits, closed period, tenant isolation, roles, audit, cash).
+
+**Assumptions:** a partner's loan does not enter the closing; repayments are recorded by hand; loans and
+repayments are not edited (delete and record again, like advances).
+
 ---
 
 ## Open decisions (use the default until answered)
