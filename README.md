@@ -89,7 +89,8 @@ add the new redirect URI to the `barbershop-web` client in Keycloak.
 ### Production on a VPS with Dokploy
 
 `docker-compose.prod.yml` puts the stack behind Dokploy's Traefik (HTTPS with Let's Encrypt) and publishes no
-host ports. Only `web` (`APP_HOST`), `keycloak` (`AUTH_HOST`) and the MinIO S3 API (`FILES_HOST`) are routed.
+host ports. Only `web` (`APP_HOST`), `api` (`API_HOST`), `keycloak` (`AUTH_HOST`) and the MinIO S3 API (`FILES_HOST`)
+are routed.
 
 The stack is a Dokploy **Compose** app that deploys `main` from GitHub on every push. To release, merge into `main`
 and push; follow the build in the app's **Deployments** tab.

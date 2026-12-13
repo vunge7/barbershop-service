@@ -1,9 +1,9 @@
 # Produção numa VPS com Dokploy: o Traefik do Dokploy recebe o HTTPS (Let's Encrypt) e encaminha para os serviços.
 # Aplicação Compose no Dokploy (App Name "barbershop-vdnha9", ramo main), com o comando em Advanced → Command:
 #   compose -p barbershop-vdnha9 --env-file .env -f ./docker-compose.yml -f ./docker-compose.prod.yml up -d --build --remove-orphans
-# Nada fica publicado em portas do host: só app (web), auth (Keycloak) e files (MinIO) passam pelo Traefik.
+# Nada fica publicado em portas do host: só app (web), api, auth (Keycloak) e files (MinIO) passam pelo Traefik.
 # Sem domínios no separador Domains do Dokploy: as rotas são as labels abaixo.
-# Variáveis no separador Environment: APP_HOST, AUTH_HOST, FILES_HOST, os URLs públicos correspondentes
+# Variáveis no separador Environment: APP_HOST, API_HOST, AUTH_HOST, FILES_HOST, os URLs públicos correspondentes
 # e BACKUP_DIR=../files/backups (ver .env.example)
 
 services:
@@ -53,6 +53,18 @@ services:
     ports: !reset []
     # A JVM usa 75% deste limite (JAVA_OPTS no Dockerfile)
     mem_limit: 1g
+    networks: [default, dokploy-network]
+    labels:
+      # A web na Vercel chama a API pelo URL público (só do servidor Next.js; o browser não a chama)
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.barbershop-api-http.rule=Host(`${API_HOST}`)
+      - traefik.http.routers.barbershop-api-http.entrypoints=web
+      - traefik.http.routers.barbershop-api-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.barbershop-api.rule=Host(`${API_HOST}`)
+      - traefik.http.routers.barbershop-api.entrypoints=websecure
+      - traefik.http.routers.barbershop-api.tls.certresolver=letsencrypt
+      - traefik.http.services.barbershop-api.loadbalancer.server.port=8080
 
   web:
     ports: !reset []
