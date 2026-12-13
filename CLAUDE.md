@@ -4,6 +4,9 @@ Multi-tenant SaaS to run a barbershop and beauty salon: professionals, service v
 automatic split of monthly revenue between professionals, partners, expenses and rent.
 Personal project (not part of DVML).
 
+This repository holds the API and the infrastructure. The web app (Next.js on Vercel) lives in
+https://github.com/vunge7/barbershop-saas and has its own `CLAUDE.md`; it calls this API only from its server.
+
 The execution plan is in `docs/MVP-PLAN.md`. Work one phase at a time, in order.
 
 ## Language rules
@@ -23,9 +26,9 @@ The execution plan is in `docs/MVP-PLAN.md`. Work one phase at a time, in order.
 | Persistence | PostgreSQL 16, Spring Data JPA (`jakarta.persistence`), Flyway migrations |
 | Auth | Keycloak (realm `barbershop`), backend as OAuth2 Resource Server (JWT) |
 | Files | MinIO (S3 API) for expense receipts |
-| Frontend | Next.js (App Router), TypeScript, Tailwind CSS, `clsx`, server actions, `fetch` (no axios) |
+| Frontend | Separate repo `barbershop-saas`: Next.js (App Router), TypeScript, Tailwind CSS, hosted on Vercel |
 | Tests | JUnit 5, AssertJ, Testcontainers (PostgreSQL) |
-| Environment | Docker Compose (`docker-compose.yml` at the root) |
+| Environment | Docker Compose (`docker-compose.yml` at the root); production on a VPS with Dokploy |
 
 ## Repository layout
 
@@ -46,8 +49,7 @@ The execution plan is in `docs/MVP-PLAN.md`. Work one phase at a time, in order.
 │       ├── expenses/       # expenses, categories, envelopes, recurring expenses
 │       ├── closing/        # split rules, monthly closing
 │       └── reports/
-└── frontend/
-    └── src/app/...
+└── scripts/                # tests and dev stack on the VPS Docker
 ```
 
 Each module has `api` (controllers + DTOs), `domain` (entities + rules) and `infra` (repositories) packages.
@@ -122,22 +124,20 @@ A module calls another only through that module's public service, never through 
 
 ```bash
 docker compose up -d postgres keycloak minio   # infrastructure only (local dev)
-docker compose up -d --build             # whole stack: + api, web, daily backup
+docker compose up -d --build             # whole stack: + api, daily backup
 cd backend && ./mvnw spring-boot:run     # API at http://localhost:8080
 cd backend && ./mvnw verify              # tests (Docker required for Testcontainers)
 .\scripts\verify-remote.ps1              # same tests on the VPS Docker (no local Docker); extra Maven args allowed
 .\scripts\dev-remote.ps1 [-Api]          # dev infra (+ API) on the VPS Docker, SSH tunnel to the same localhost ports
 .\scripts\dev-remote.ps1 -Down           # stop the VPS dev stack
-cd frontend && npm run dev               # web at http://localhost:3000
-cd frontend && npm run lint && npm run build
 ```
 
 ## How to work
 
 1. Before starting a phase, read it in `docs/MVP-PLAN.md` and state in a few lines what you will do.
 2. Work in small steps. One commit per completed task, message in English, imperative mood.
-3. A task is done only when `./mvnw verify` (and `npm run build` if the frontend changed) passes and the task's
-   acceptance criteria are met. Tick the box in the plan.
+3. A task is done only when `./mvnw verify` (and `npm run build` in `barbershop-saas` if the web app changed) passes
+   and the task's acceptance criteria are met. Tick the box in the plan.
 4. Do not change the business rules in this file on your own. If a rule is ambiguous, use the default in
    "Open decisions" in the plan and record the assumption at the end of the phase.
 5. Do not add dependencies outside the stack without explaining why.

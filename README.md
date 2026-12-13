@@ -1,14 +1,18 @@
-# Barbershop SaaS
+# Barbershop SaaS — service
 
-Multi-tenant SaaS to run a barbershop and beauty salon: professionals, service visits, expenses and the automatic
-monthly split of revenue between professionals, partners, expenses and rent.
+Backend of the multi-tenant SaaS that runs a barbershop and beauty salon: professionals, service visits, expenses and
+the automatic monthly split of revenue between professionals, partners, expenses and rent. This repository holds the
+API (Spring Boot), the infrastructure (PostgreSQL, Keycloak, MinIO, backups) and the production stack on the VPS.
+
+The web app (Next.js, hosted on Vercel) lives in [`barbershop-saas`](https://github.com/vunge7/barbershop-saas).
 
 - Agent instructions and business rules: [`CLAUDE.md`](CLAUDE.md)
 - Execution plan: [`docs/MVP-PLAN.md`](docs/MVP-PLAN.md)
 
 ## Requirements
 
-Docker (with Compose), Java 17+ and Node.js 20+.
+Docker (with Compose) and Java 17+. Without local Docker, `scripts/dev-remote.ps1` runs the infrastructure on the
+VPS and `scripts/verify-remote.ps1` runs the tests there.
 
 ## Getting started
 
@@ -28,23 +32,8 @@ Docker (with Compose), Java 17+ and Node.js 20+.
    cd backend && ./mvnw spring-boot:run
    ```
    Check http://localhost:8080/actuator/health → `{"status":"UP"}`.
-3. **Start the web app**:
-   ```bash
-   cd frontend && npm install && npm run dev
-   ```
-   Open http://localhost:3000. The defaults point at the local stack; override them with environment variables
-   if needed:
-
-   | Variable | Default | Purpose |
-   | --- | --- | --- |
-   | `API_URL` | `http://localhost:8080` | API as seen by the Next.js server |
-   | `APP_URL` | `http://localhost:3000` | Public URL of the web app (OIDC redirects) |
-   | `KEYCLOAK_ISSUER` | `http://localhost:8180/realms/barbershop` | Issuer as seen by the browser |
-   | `KEYCLOAK_INTERNAL_ISSUER` | same as `KEYCLOAK_ISSUER` | Issuer as seen by the server (token exchange) |
-   | `KEYCLOAK_CLIENT_ID` | `barbershop-web` | Public OIDC client (Authorization Code + PKCE) |
-
-   Login is Authorization Code + PKCE against Keycloak. Tokens live in httpOnly cookies, and `src/proxy.ts`
-   renews the access token with the refresh token before it expires.
+3. **Start the web app** from [`barbershop-saas`](https://github.com/vunge7/barbershop-saas) (`npm install && npm run dev`);
+   its defaults point at this local stack. Open http://localhost:3000.
 4. **Log in** with a test user (password `dev123` for all of them):
 
    | Tenant | Partner | Partner | Manager | Cashier | Professional |
@@ -55,7 +44,6 @@ Docker (with Compose), Java 17+ and Node.js 20+.
 5. **Run the tests** (Docker must be running for Testcontainers):
    ```bash
    cd backend && ./mvnw verify
-   cd frontend && npm run lint && npm run build
    ```
 
 To call the API from the command line during development, get a token with the password grant
@@ -75,7 +63,6 @@ docker compose up -d --build
 
 | Service | URL | Notes |
 | --- | --- | --- |
-| `web` | http://localhost:3000 | Next.js standalone server |
 | `api` | http://localhost:8080 | Spring Boot; profile `dev` loads the test tenants (set `SPRING_PROFILES_ACTIVE=prod` to start empty) |
 | `keycloak` | http://localhost:8180 | Realm `barbershop` imported on first start |
 | `minio` | http://localhost:9001 | Console; receipts in bucket `barbershop` |
@@ -83,14 +70,15 @@ docker compose up -d --build
 | `backup` | — | Daily `pg_dump` into `./backups` |
 
 The browser reaches Keycloak and MinIO through their public URLs (`KEYCLOAK_PUBLIC_URL`, `STORAGE_PUBLIC_URL`), while
-the API and the web server use the internal Docker network; tokens keep the public issuer. If `APP_URL` changes,
-add the new redirect URI to the `barbershop-web` client in Keycloak.
+the API uses the internal Docker network; tokens keep the public issuer. `APP_URL` is the web app's URL: if it
+changes, add the new redirect URI to the `barbershop-web` client in Keycloak (`infra/keycloak/setup-web-client.sh`).
 
 ### Production on a VPS with Dokploy
 
 `docker-compose.prod.yml` puts the stack behind Dokploy's Traefik (HTTPS with Let's Encrypt) and publishes no
-host ports. Only `web` (`APP_HOST`), `api` (`API_HOST`), `keycloak` (`AUTH_HOST`) and the MinIO S3 API (`FILES_HOST`)
-are routed.
+host ports. Only `api` (`API_HOST`), `keycloak` (`AUTH_HOST`) and the MinIO S3 API (`FILES_HOST`) are routed. The web
+app on Vercel calls the API at `https://API_HOST` from its server (the browser never calls the API) and signs users in
+at `https://AUTH_HOST`; `APP_URL` is the Vercel production URL.
 
 The stack is a Dokploy **Compose** app that deploys `main` from GitHub on every push. To release, merge into `main`
 and push; follow the build in the app's **Deployments** tab.
@@ -98,7 +86,7 @@ and push; follow the build in the app's **Deployments** tab.
 | Dokploy field | Value |
 | --- | --- |
 | App Name | `barbershop-vdnha9` (Dokploy adds the suffix; it is the Compose project name, so the volumes are `barbershop-vdnha9_pgdata`, ...) |
-| Provider / branch | Git, `https://github.com/vunge7/barbershop-saas.git`, `main`, Autodeploy on; a GitHub push webhook calls the URL shown in the Deployments tab |
+| Provider / branch | Git, `https://github.com/vunge7/barbershop-service.git`, `main`, Autodeploy on; a GitHub push webhook calls the URL shown in the Deployments tab |
 | Compose Path | `./docker-compose.yml` |
 | Advanced → Command | `compose -p barbershop-vdnha9 --env-file .env -f ./docker-compose.yml -f ./docker-compose.prod.yml up -d --build --remove-orphans` |
 | Environment | the production `.env` (strong passwords, `https://` URLs, `*_HOST` names) plus `BACKUP_DIR=../files/backups` |
@@ -110,8 +98,9 @@ anything that must persist lives in named volumes or in `../files`. The commands
 ```bash
 cd /etc/dokploy/compose/barbershop-vdnha9/code
 alias dc='docker compose -p barbershop-vdnha9 -f docker-compose.yml -f docker-compose.prod.yml'
-# first start on empty volumes only: point the barbershop-web client at APP_URL and align the admin client secret
-dc exec keycloak bash /opt/keycloak/data/import/setup-web-client.sh
+# point the barbershop-web client at APP_URL (first start on empty volumes, or when the web app's URL changes)
+dc exec -e APP_URL=https://<web app> keycloak bash /opt/keycloak/data/import/setup-web-client.sh
+# first start on empty volumes only: align the admin client secret
 dc exec keycloak bash /opt/keycloak/data/import/setup-admin-client.sh
 ```
 

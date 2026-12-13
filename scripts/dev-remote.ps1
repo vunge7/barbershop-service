@@ -5,7 +5,7 @@
 #                                     trabalhar no frontend, porque cada consulta SQL não atravessa a latência até à VPS
 #   .\scripts\dev-remote.ps1 -Tunnel  só abre o túnel (infra já a correr)
 #   .\scripts\dev-remote.ps1 -Down    pára tudo na VPS (os dados ficam nos volumes)
-# Depois, noutras janelas: cd frontend; npm run dev   (e, sem -Api: cd backend; .\mvnw spring-boot:run)
+# Depois, noutras janelas: npm run dev no repo barbershop-saas   (e, sem -Api: cd backend; .\mvnw spring-boot:run)
 param(
     [string]$Server = 'root@184.174.39.184',
     [switch]$Api,

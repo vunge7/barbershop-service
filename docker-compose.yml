@@ -1,4 +1,4 @@
-# App da barbearia: stack completa (base de dados, Keycloak, MinIO, API, web e cópias de segurança)
+# Backend da barbearia: base de dados, Keycloak, MinIO, API e cópias de segurança (a web está no repo barbershop-saas, na Vercel)
 # Subir tudo:            docker compose up -d --build
 # Só a infra (dev local): docker compose up -d postgres keycloak minio
 # Parar:                 docker compose down        (os dados ficam nos volumes)
@@ -82,21 +82,6 @@ services:
         condition: service_started
       minio:
         condition: service_started
-    restart: unless-stopped
-
-  web:
-    build: ./frontend
-    environment:
-      API_URL: http://api:8080
-      APP_URL: ${APP_URL:-http://localhost:3000}
-      # O browser vai ao Keycloak pelo URL público; o servidor Next.js troca os códigos pela rede interna
-      KEYCLOAK_ISSUER: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}/realms/barbershop
-      KEYCLOAK_INTERNAL_ISSUER: http://keycloak:8080/realms/barbershop
-      KEYCLOAK_CLIENT_ID: barbershop-web
-    ports:
-      - "3000:3000"
-    depends_on:
-      - api
     restart: unless-stopped
 
   backup:
