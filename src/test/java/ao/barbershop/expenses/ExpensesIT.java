@@ -70,11 +70,14 @@ class ExpensesIT extends ApiTest {
     void envelopeDefaultsToTheCategoryAndCanBeOverridden() throws Exception {
         credit("RENT", "60000.00", "2026-03-31");
         credit("EXPENSES", "100.00", "2026-03-31");
+        var me = getJson("/api/v1/me", f.manager());
         postJson("/api/v1/expenses", f.manager(), expense(f.rentCategoryId(), "60000", "2026-03-01", null))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.envelope").value("RENT"))
                 .andExpect(jsonPath("$.amount").value("60000.00"))
-                .andExpect(jsonPath("$.categoryName").value("Renda"));
+                .andExpect(jsonPath("$.categoryName").value("Renda"))
+                .andExpect(jsonPath("$.createdBy").value((String) read(me, "$.id")))
+                .andExpect(jsonPath("$.createdByName").value((String) read(me, "$.name")));
         postJson("/api/v1/expenses", f.manager(), expense(f.rentCategoryId(), "100", "2026-03-02", "EXPENSES"))
                 .andExpect(jsonPath("$.envelope").value("EXPENSES"));
         postJson("/api/v1/expenses", f.manager(), expense(f.rentCategoryId(), "0", "2026-03-02", null))
@@ -218,7 +221,8 @@ class ExpensesIT extends ApiTest {
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].expenseDate").value("2026-02-28"))
                 .andExpect(jsonPath("$[0].recurringExpenseId").value(recurringId))
-                .andExpect(jsonPath("$[0].amount").value("60000.00"));
+                .andExpect(jsonPath("$[0].amount").value("60000.00"))
+                .andExpect(jsonPath("$[0].createdByName").doesNotExist());
         getJson("/api/v1/envelopes?period=2026-02", f.manager()).andExpect(jsonPath("$[1].outs").value("60000.00"));
 
         // Mês fechado: não gera nada

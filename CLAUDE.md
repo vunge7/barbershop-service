@@ -25,7 +25,7 @@ The execution plan is in `docs/MVP-PLAN.md`. Work one phase at a time, in order.
 | Backend | Java 17, Spring Boot 3.x, Maven, modular monolith |
 | Persistence | PostgreSQL 16, Spring Data JPA (`jakarta.persistence`), Flyway migrations |
 | Auth | Keycloak (realm `barbershop`), backend as OAuth2 Resource Server (JWT) |
-| Files | MinIO (S3 API) for expense receipts |
+| Files | MinIO (S3 API) for expense receipts and visit payment receipts (`shared/storage`) |
 | Tests | JUnit 5, AssertJ, Testcontainers (PostgreSQL) |
 | Environment | Docker Compose (`docker-compose.yml` at the root); production on a VPS with Dokploy |
 
@@ -118,7 +118,7 @@ A module calls another only through that module's public service, never through 
 | `professional` | id, tenant_id, user_id, specialty, pay_type, active |
 | `service` | id, tenant_id, name, category, price, duration_min, active |
 | `customer` | id, tenant_id, name, phone |
-| `visit` | id, tenant_id, professional_id, customer_id, visited_at, total, payment_method, status, void_reason, created_by |
+| `visit` | id, tenant_id, professional_id, customer_id, visited_at, total, payment_method, status, void_reason, receipt_key, created_by |
 | `visit_item` | id, visit_id, service_id, price |
 | `expense_category` | id, tenant_id, name, type (`FIXED`/`VARIABLE`), default_envelope |
 | `expense` | id, tenant_id, category_id, description, amount, expense_date, envelope, receipt_key, recurring_expense_id, created_by |

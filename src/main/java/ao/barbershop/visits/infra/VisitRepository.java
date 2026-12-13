@@ -30,6 +30,14 @@ public interface VisitRepository extends TenantRepository<Visit> {
             group by v.professionalId""")
     List<Object[]> revenueByProfessional(@Param("from") Instant from, @Param("to") Instant to);
 
+    /** Receita (atendimentos COMPLETED) por método de pagamento num intervalo: linhas [paymentMethod, total, count]. */
+    @Query("""
+            select v.paymentMethod, sum(v.total), count(v) from Visit v
+            where v.status = ao.barbershop.visits.domain.VisitStatus.COMPLETED
+              and v.visitedAt >= :from and v.visitedAt < :to
+            group by v.paymentMethod""")
+    List<Object[]> revenueByPaymentMethod(@Param("from") Instant from, @Param("to") Instant to);
+
     /** Receita (atendimentos COMPLETED) antes de um instante; null se não houver nenhum. */
     @Query("""
             select sum(v.total) from Visit v

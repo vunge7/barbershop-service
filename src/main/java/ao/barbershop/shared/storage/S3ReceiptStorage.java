@@ -1,4 +1,4 @@
-package ao.barbershop.expenses.infra;
+package ao.barbershop.shared.storage;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

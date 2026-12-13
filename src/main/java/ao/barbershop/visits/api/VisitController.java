@@ -1,5 +1,7 @@
 package ao.barbershop.visits.api;
 
+import ao.barbershop.shared.storage.ReceiptLink;
+import ao.barbershop.visits.PaymentSummary;
 import ao.barbershop.visits.VisitService;
 import ao.barbershop.visits.VisitService.VisitInput;
 import ao.barbershop.visits.VisitSummary;
@@ -13,6 +15,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,9 +24,13 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -51,6 +58,9 @@ public class VisitController {
     }
 
     public record VoidRequest(@NotBlank @Size(max = 300) String reason) {
+    }
+
+    public record ReceiptUrlResponse(String url, long expiresInSeconds) {
     }
 
     private final VisitService service;
@@ -91,6 +101,34 @@ public class VisitController {
         LocalDate today = LocalDate.now(clock);
         LocalDate start = from == null ? today : from;
         return service.list(start, to == null ? (from == null ? today : start) : to, professionalId, status);
+    }
+
+    /** Foto do comprovativo do pagamento (substitui a anterior). */
+    @PostMapping(path = "/{id}/receipt", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyRole('PARTNER', 'MANAGER', 'CASHIER')")
+    public VisitView uploadReceipt(@PathVariable UUID id, @RequestPart("file") MultipartFile file) throws IOException {
+        try (InputStream content = file.getInputStream()) {
+            return service.attachReceipt(id, file.getOriginalFilename(), file.getContentType(), file.getSize(), content);
+        }
+    }
+
+    /** URL pré-assinado (válido por poucos minutos) para ver o comprovativo. */
+    @GetMapping("/{id}/receipt")
+    @PreAuthorize("hasAnyRole('PARTNER', 'MANAGER', 'CASHIER')")
+    public ReceiptUrlResponse receipt(@PathVariable UUID id) {
+        ReceiptLink link = service.receiptLink(id);
+        return new ReceiptUrlResponse(link.url(), link.validity().toSeconds());
+    }
+
+    /** Quanto entrou por método de pagamento (por omissão, hoje). */
+    @GetMapping("/by-payment-method")
+    @PreAuthorize("hasAnyRole('PARTNER', 'MANAGER', 'CASHIER')")
+    public PaymentSummary byPaymentMethod(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        LocalDate today = LocalDate.now(clock);
+        LocalDate start = from == null ? today : from;
+        return service.paymentSummary(start, to == null ? (from == null ? today : start) : to);
     }
 
     @GetMapping("/{id}")

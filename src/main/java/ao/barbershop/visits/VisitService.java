@@ -13,6 +13,9 @@ import ao.barbershop.shared.error.NotFoundException;
 import ao.barbershop.shared.money.Money;
 import ao.barbershop.shared.period.PeriodGuard;
 import ao.barbershop.shared.security.CurrentRoles;
+import ao.barbershop.shared.storage.ReceiptFiles;
+import ao.barbershop.shared.storage.ReceiptLink;
+import ao.barbershop.shared.storage.ReceiptStorage;
 import ao.barbershop.visits.domain.Customer;
 import ao.barbershop.visits.domain.PaymentMethod;
 import ao.barbershop.visits.domain.Visit;
@@ -20,10 +23,13 @@ import ao.barbershop.visits.domain.VisitItem;
 import ao.barbershop.visits.domain.VisitStatus;
 import ao.barbershop.visits.infra.CustomerRepository;
 import ao.barbershop.visits.infra.VisitRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -49,6 +55,8 @@ public class VisitService {
     /** Percentagem usada na estimativa quando ainda não há regras de divisão. */
     static final BigDecimal DEFAULT_PROFESSIONALS_RATE = new BigDecimal("40.00");
 
+    private static final Logger log = LoggerFactory.getLogger(VisitService.class);
+
     public record VisitInput(UUID professionalId, UUID customerId, String customerName, String customerPhone,
                              Instant visitedAt, PaymentMethod paymentMethod, List<UUID> serviceIds) {
     }
@@ -63,12 +71,13 @@ public class VisitService {
     private final PeriodGuard periods;
     private final List<ProfessionalsRateProvider> rateProviders;
     private final ApplicationEventPublisher events;
+    private final ReceiptStorage storage;
     private final Clock clock;
 
     public VisitService(VisitRepository visits, CustomerRepository customers, ProfessionalService professionals,
                         CatalogService catalog, CurrentUserService currentUser, UserService users, AuditService audit,
                         PeriodGuard periods, List<ProfessionalsRateProvider> rateProviders,
-                        ApplicationEventPublisher events, Clock clock) {
+                        ApplicationEventPublisher events, ReceiptStorage storage, Clock clock) {
         this.visits = visits;
         this.customers = customers;
         this.professionals = professionals;
@@ -79,6 +88,7 @@ public class VisitService {
         this.periods = periods;
         this.rateProviders = rateProviders;
         this.events = events;
+        this.storage = storage;
         this.clock = clock;
     }
 
@@ -137,6 +147,32 @@ public class VisitService {
         return after;
     }
 
+    /** Guarda a foto do comprovativo no MinIO: {tenant}/visit-receipts/{atendimento}/{uuid}-{nome}. */
+    @Transactional
+    public VisitView attachReceipt(UUID id, String filename, String contentType, long size, InputStream content) {
+        Visit visit = load(id);
+        periods.checkOpen(visit.getVisitedAt());
+        ReceiptFiles.check(contentType, size);
+        String key = ReceiptFiles.key("visit-receipts", id, filename);
+        storage.put(key, content, size, contentType);
+        String previous = visit.getReceiptKey();
+        visit.setReceiptKey(key);
+        if (previous != null) {
+            deleteQuietly(previous);
+        }
+        audit.record(AUDIT_ENTITY, id, AuditAction.UPDATE, Map.of("receipt", String.valueOf(previous)), Map.of("receipt", key));
+        return toView(visit);
+    }
+
+    public ReceiptLink receiptLink(UUID id) {
+        Visit visit = load(id);
+        if (visit.getReceiptKey() == null) {
+            throw new NotFoundException("Este atendimento não tem comprovativo.");
+        }
+        return new ReceiptLink(storage.presignedGetUrl(visit.getReceiptKey(), ReceiptFiles.URL_VALIDITY),
+                ReceiptFiles.URL_VALIDITY);
+    }
+
     public VisitView get(UUID id) {
         Visit visit = load(id);
         ownProfessionalFilter().ifPresent(own -> {
@@ -183,6 +219,20 @@ public class VisitService {
         BigDecimal total = own.isPresent() ? null
                 : rows.stream().map(VisitSummary.Row::total).reduce(Money.ZERO, BigDecimal::add);
         return new VisitSummary(period, rate, rows, total);
+    }
+
+    /** Entradas por método de pagamento entre duas datas (inclusive), do maior para o menor. */
+    public PaymentSummary paymentSummary(LocalDate from, LocalDate to) {
+        if (to.isBefore(from)) {
+            throw new BusinessRuleException("A data final é anterior à data inicial.");
+        }
+        List<PaymentSummary.Row> rows = new ArrayList<>();
+        for (Object[] row : visits.revenueByPaymentMethod(periods.startOf(from), periods.startOf(to.plusDays(1)))) {
+            rows.add(new PaymentSummary.Row((PaymentMethod) row[0], (Long) row[2], Money.normalize((BigDecimal) row[1])));
+        }
+        rows.sort(Comparator.comparing(PaymentSummary.Row::total).reversed());
+        BigDecimal total = rows.stream().map(PaymentSummary.Row::total).reduce(Money.ZERO, BigDecimal::add);
+        return new PaymentSummary(from, to, rows, total);
     }
 
     /** Receita do mês (atendimentos COMPLETED) por profissional, para o fecho. */
@@ -275,6 +325,14 @@ public class VisitService {
         return customers.save(new Customer(input.customerName().trim(), phone)).getId();
     }
 
+    private void deleteQuietly(String key) {
+        try {
+            storage.delete(key);
+        } catch (RuntimeException e) {
+            log.warn("Não foi possível apagar o comprovativo {}: {}", key, e.getMessage());
+        }
+    }
+
     private Visit load(UUID id) {
         return visits.findById(id).orElseThrow(() -> new NotFoundException("Atendimento não encontrado."));
     }
@@ -306,7 +364,7 @@ public class VisitService {
                 v.getItems().stream().map(i -> new VisitView.Item(i.getServiceId(),
                         serviceNames.getOrDefault(i.getServiceId(), "—"), i.getPrice())).toList(),
                 v.getTotal(), v.getPaymentMethod(), v.getStatus(), v.getVoidReason(), v.getCreatedBy(),
-                userNames.get(v.getCreatedBy())
+                userNames.get(v.getCreatedBy()), v.getReceiptKey() != null
         )).toList();
     }
 }

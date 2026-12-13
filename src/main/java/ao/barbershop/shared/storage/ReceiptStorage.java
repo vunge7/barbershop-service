@@ -1,4 +1,4 @@
-package ao.barbershop.expenses.infra;
+package ao.barbershop.shared.storage;
 
 import java.io.InputStream;
 import java.time.Duration;
