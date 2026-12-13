@@ -1,0 +1,6 @@
+# Só entra no build o que o Dockerfile copia (deixa de fora .env, backups/, infra/, ...)
+*
+!.mvn
+!mvnw
+!pom.xml
+!src

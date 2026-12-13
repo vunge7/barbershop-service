@@ -29,21 +29,19 @@ VPS and `scripts/verify-remote.ps1` runs the tests there.
    ```
 2. **Start the API** (profile `dev`, migrations and test data applied by Flyway):
    ```bash
-   cd backend && ./mvnw spring-boot:run
+   ./mvnw spring-boot:run
    ```
    Check http://localhost:8080/actuator/health → `{"status":"UP"}`.
-3. **Start the web app** from [`barbershop-saas`](https://github.com/vunge7/barbershop-saas) (`npm install && npm run dev`);
-   its defaults point at this local stack. Open http://localhost:3000.
-4. **Log in** with a test user (password `dev123` for all of them):
+3. **Test users** (password `dev123` for all of them):
 
    | Tenant | Partner | Partner | Manager | Cashier | Professional |
    | --- | --- | --- | --- | --- | --- |
    | Barbearia Estilo | `socio1.a` | `socio2.a` | `gerente.a` | `caixa.a` | `barbeiro.a` |
    | Salão Beleza Kianda | `socio1.b` | `socio2.b` | `gerente.b` | `caixa.b` | `cabeleireira.b` |
 
-5. **Run the tests** (Docker must be running for Testcontainers):
+4. **Run the tests** (Docker must be running for Testcontainers):
    ```bash
-   cd backend && ./mvnw verify
+   ./mvnw verify
    ```
 
 To call the API from the command line during development, get a token with the password grant

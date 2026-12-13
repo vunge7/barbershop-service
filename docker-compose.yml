@@ -1,4 +1,4 @@
-# Backend da barbearia: base de dados, Keycloak, MinIO, API e cópias de segurança (a web está no repo barbershop-saas, na Vercel)
+# Backend da barbearia: base de dados, Keycloak, MinIO, API e cópias de segurança
 # Subir tudo:            docker compose up -d --build
 # Só a infra (dev local): docker compose up -d postgres keycloak minio
 # Parar:                 docker compose down        (os dados ficam nos volumes)
@@ -54,7 +54,7 @@ services:
       - miniodata:/data
 
   api:
-    build: ./backend
+    build: .
     environment:
       # dev = com os dados de teste (2 tenants); usar outro perfil (ex.: prod) para começar sem dados
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}

@@ -1,11 +1,11 @@
 ﻿# Infra de desenvolvimento (postgres, keycloak, minio) no Docker da VPS, acessível em localhost por túnel SSH.
 # Uso:
 #   .\scripts\dev-remote.ps1          sobe a infra na VPS e abre o túnel (deixar a janela aberta; Ctrl+C fecha o túnel)
-#   .\scripts\dev-remote.ps1 -Api     o mesmo, mais a API (código local atual) na VPS em localhost:8080; ideal para
-#                                     trabalhar no frontend, porque cada consulta SQL não atravessa a latência até à VPS
+#   .\scripts\dev-remote.ps1 -Api     o mesmo, mais a API (código local atual) na VPS em localhost:8080; ideal quando a web
+#                                     (repo barbershop-saas) corre localmente: cada consulta SQL não atravessa a latência até à VPS
 #   .\scripts\dev-remote.ps1 -Tunnel  só abre o túnel (infra já a correr)
 #   .\scripts\dev-remote.ps1 -Down    pára tudo na VPS (os dados ficam nos volumes)
-# Depois, noutras janelas: npm run dev no repo barbershop-saas   (e, sem -Api: cd backend; .\mvnw spring-boot:run)
+# Depois, noutras janelas: npm run dev no repo barbershop-saas   (e, sem -Api: .\mvnw spring-boot:run)
 param(
     [string]$Server = 'root@184.174.39.184',
     [switch]$Api,
@@ -29,9 +29,9 @@ if (-not $Tunnel) {
     $fileList = Join-Path ([IO.Path]::GetTempPath()) 'barbershop-dev.files'
     Push-Location $root
     try {
-        # Os ficheiros compose e o realm do Keycloak; com -Api também o backend (árvore de trabalho atual, sem target/)
+        # Os ficheiros compose e o realm do Keycloak; com -Api também o projeto Maven (árvore de trabalho atual, sem target/)
         $paths = @('docker-compose.yml', 'docker-compose.dev-remote.yml', 'infra')
-        if ($Api) { $paths += 'backend' }
+        if ($Api) { $paths += @('.mvn', 'mvnw', 'pom.xml', 'src', 'Dockerfile', '.dockerignore') }
         git ls-files -co --exclude-standard -- $paths | Where-Object { Test-Path $_ } |
             Set-Content -Encoding ascii $fileList
         tar -cf $archive -T $fileList
@@ -47,7 +47,7 @@ if (-not $Tunnel) {
     $services = if ($Api) { '--build postgres keycloak minio api' } else { "postgres keycloak minio && $compose stop api" }
     $remote = @"
 set -e
-mkdir -p $remoteDir && rm -rf $remoteDir/backend
+mkdir -p $remoteDir && rm -rf $remoteDir/src $remoteDir/backend
 tar -xf /tmp/barbershop-dev.tar -C $remoteDir && rm /tmp/barbershop-dev.tar
 cd $remoteDir && $compose up -d $services
 "@

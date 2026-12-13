@@ -9,18 +9,18 @@ $ErrorActionPreference = 'Stop'
 
 $root = git rev-parse --show-toplevel
 $remoteDir = '/opt/barbershop-ci'
-$archive = Join-Path ([IO.Path]::GetTempPath()) 'barbershop-backend.tar'
-$fileList = Join-Path ([IO.Path]::GetTempPath()) 'barbershop-backend.files'
+$archive = Join-Path ([IO.Path]::GetTempPath()) 'barbershop-ci.tar'
+$fileList = Join-Path ([IO.Path]::GetTempPath()) 'barbershop-ci.files'
 
 Push-Location $root
 try {
     # Ficheiros versionados e novos não ignorados (respeita o .gitignore, deixa de fora target/)
-    git ls-files -co --exclude-standard -- backend | Where-Object { Test-Path $_ } |
+    git ls-files -co --exclude-standard -- .mvn mvnw pom.xml src | Where-Object { Test-Path $_ } |
         Set-Content -Encoding ascii $fileList
     tar -cf $archive -T $fileList
     if ($LASTEXITCODE -ne 0) { throw 'tar falhou' }
 
-    scp -q $archive "${Server}:/tmp/barbershop-backend.tar"
+    scp -q $archive "${Server}:/tmp/barbershop-ci.tar"
     if ($LASTEXITCODE -ne 0) { throw 'scp falhou' }
 
     # --network host + TESTCONTAINERS_HOST_OVERRIDE: os containers do Testcontainers ficam acessíveis em localhost
@@ -29,12 +29,12 @@ try {
     $mvn = "sh ./mvnw -B verify $($MavenArgs -join ' ')".Trim()
     $remote = @"
 set -e
-rm -rf $remoteDir/backend && mkdir -p $remoteDir
-tar -xf /tmp/barbershop-backend.tar -C $remoteDir && rm /tmp/barbershop-backend.tar
+rm -rf $remoteDir && mkdir -p $remoteDir
+tar -xf /tmp/barbershop-ci.tar -C $remoteDir && rm /tmp/barbershop-ci.tar
 docker run --rm --network host \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v barbershop-ci-m2:/root/.m2 \
-  -v $remoteDir/backend:/src -w /src \
+  -v ${remoteDir}:/src -w /src \
   -e TESTCONTAINERS_HOST_OVERRIDE=localhost \
   eclipse-temurin:17-jdk $mvn
 "@

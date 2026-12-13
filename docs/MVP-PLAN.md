@@ -3,18 +3,17 @@
 MVP goal: close a full month of the barbershop in the system, with the split approved by both partners,
 without using Excel. Business rules, naming and conventions: see `CLAUDE.md`.
 
-Run the phases in order. Every phase ends with `./mvnw verify` and `npm run build` passing.
+Run the phases in order. Every phase ends with `./mvnw verify` passing.
 
 ---
 
 ## Phase 0 — Repository foundation
 
-- [x] Create the folder layout described in `CLAUDE.md` and a `.gitignore` for Java, Node and `.env`.
-- [x] `backend/`: Spring Boot 3 project (Java 17, Maven) with web, validation, data-jpa, security,
+- [x] Create the folder layout described in `CLAUDE.md` and a `.gitignore` for Java and `.env`.
+- [x] Maven project at the repository root: Spring Boot 3 (Java 17, Maven) with web, validation, data-jpa, security,
       oauth2-resource-server, flyway, postgresql, actuator and testcontainers. Base package `ao.barbershop`.
 - [x] `application.yml` with profiles `dev` (points to `docker-compose.yml`) and `test` (Testcontainers).
 - [x] Migration `V1__base.sql` with the `tenant` table.
-- [x] `frontend/`: Next.js with TypeScript, App Router, Tailwind, ESLint; a simple home page (UI text in Portuguese).
 - [x] `infra/keycloak/realm-barbershop.json`: realm `barbershop`, clients `barbershop-web` (public, PKCE) and
       `barbershop-api` (bearer-only), roles `PARTNER`, `MANAGER`, `CASHIER`, `PROFESSIONAL`, a mapper that puts
       the `tenant_id` user attribute in the token, 2 test tenants with one user per role.
@@ -22,7 +21,7 @@ Run the phases in order. Every phase ends with `./mvnw verify` and `npm run buil
 - [x] `README.md` with a 5-step startup guide.
 
 **Acceptance:** `docker compose up -d` + `./mvnw spring-boot:run` start with no errors; `/actuator/health`
-returns UP; `npm run dev` shows the home page; logging in to Keycloak with a test user works.
+returns UP; logging in to Keycloak with a test user works.
 
 ## Phase 1 — Tenant, security and audit (`shared`, `company`)
 
@@ -88,25 +87,16 @@ permission tests per role.
 
 ## Phase 6 — Frontend
 
-- [x] Keycloak login (Auth.js or an OIDC client with PKCE); the token is sent on `fetch` calls from server actions.
-- [x] Layout with a menu per role.
-- [x] `CASHIER`/`MANAGER`: record a visit (quick, phone-first screen), today's list.
-- [x] `MANAGER`: master data (partners, professionals, services, categories), expenses with receipt photo.
-- [x] `PARTNER`: month dashboard (revenue, split, envelope balances, alerts), closing approval.
-- [x] `PROFESSIONAL`: my visits and my amount for the month.
-- [x] Amounts always in Kz with thousands separators (`Intl.NumberFormat('pt-AO')`).
-- [x] Basic PWA (manifest + icons) so it can be installed on a phone.
-
-**Acceptance:** full manual flow with the test users: record visits and expenses, calculate, approve and
-close the month.
+Done; the web app now lives in its own repository,
+[`barbershop-saas`](https://github.com/vunge7/barbershop-saas).
 
 ## Phase 7 — Packaging
 
-- [x] `backend/Dockerfile` (multi-stage, JRE 17 image) and `frontend/Dockerfile` (multi-stage, standalone output).
-- [x] Enable the `api` and `web` services in `docker-compose.yml`; variables in `.env` (`.env.example` in the repo).
+- [x] `Dockerfile` (multi-stage, JRE 17 image).
+- [x] Enable the `api` service in `docker-compose.yml`; variables in `.env` (`.env.example` in the repo).
 - [x] PostgreSQL backup script (daily `pg_dump`).
 
-**Acceptance:** `docker compose up -d --build` brings up the whole stack and the Phase 6 flow works.
+**Acceptance:** `docker compose up -d --build` brings up the whole stack and the web app's flow works against it.
 
 ---
 
