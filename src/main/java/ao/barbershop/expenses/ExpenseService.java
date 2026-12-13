@@ -1,6 +1,7 @@
 package ao.barbershop.expenses;
 
 import ao.barbershop.company.CurrentUserService;
+import ao.barbershop.company.UserService;
 import ao.barbershop.expenses.domain.Expense;
 import ao.barbershop.expenses.domain.ExpenseCategory;
 import ao.barbershop.expenses.infra.ExpenseRepository;
@@ -55,17 +56,19 @@ public class ExpenseService {
     private final EnvelopeService envelopes;
     private final ReceiptStorage storage;
     private final CurrentUserService currentUser;
+    private final UserService users;
     private final AuditService audit;
     private final PeriodGuard periods;
 
     public ExpenseService(ExpenseRepository expenses, ExpenseCategoryService categories, EnvelopeService envelopes,
-                          ReceiptStorage storage, CurrentUserService currentUser, AuditService audit,
-                          PeriodGuard periods) {
+                          ReceiptStorage storage, CurrentUserService currentUser, UserService users,
+                          AuditService audit, PeriodGuard periods) {
         this.expenses = expenses;
         this.categories = categories;
         this.envelopes = envelopes;
         this.storage = storage;
         this.currentUser = currentUser;
+        this.users = users;
         this.audit = audit;
         this.periods = periods;
     }
@@ -190,8 +193,12 @@ public class ExpenseService {
     private List<ExpenseView> toViews(List<Expense> found) {
         Map<UUID, String> names = categories.list().stream()
                 .collect(Collectors.toMap(ExpenseCategory::getId, ExpenseCategory::getName));
+        // Quem registou a despesa; as geradas pelas despesas recorrentes não têm utilizador
+        Map<UUID, String> userNames = users.namesById(found.stream().map(Expense::getCreatedBy)
+                .filter(java.util.Objects::nonNull).collect(Collectors.toSet()));
         return found.stream().map(e -> new ExpenseView(e.getId(), e.getCategoryId(),
                 names.getOrDefault(e.getCategoryId(), "—"), e.getDescription(), e.getAmount(), e.getExpenseDate(),
-                e.getEnvelope(), e.getReceiptKey() != null, e.getRecurringExpenseId(), e.getCreatedBy())).toList();
+                e.getEnvelope(), e.getReceiptKey() != null, e.getRecurringExpenseId(), e.getCreatedBy(),
+                e.getCreatedBy() == null ? null : userNames.get(e.getCreatedBy()))).toList();
     }
 }
