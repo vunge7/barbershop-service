@@ -5,6 +5,7 @@ import ao.barbershop.shared.money.Money;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -16,8 +17,12 @@ import java.util.UUID;
  * Cálculo puro da divisão da receita do mês (sem Spring nem base de dados).
  *
  * <ul>
- *   <li>PROFESSIONALS: cada profissional recebe a percentagem sobre o que ele próprio facturou.</li>
+ *   <li>PROFESSIONALS: cada profissional recebe a percentagem sobre o que ele próprio facturou: a sua percentagem
+ *       própria (contrato), se tiver, ou a percentagem base.</li>
  *   <li>PARTNER, EXPENSES, RENT: percentagem sobre a receita total.</li>
+ *   <li>Só a percentagem base entra nos 100%. O que os profissionais com percentagem própria recebem a mais (ou a
+ *       menos) face à base sai (ou volta) para os sócios, na proporção das suas percentagens: a base dos sócios
+ *       passa a ser a receita menos essa diferença a dividir pelo peso dos sócios. Sem sócios, vai para EXPENSES.</li>
  *   <li>Arredondamento HALF_EVEN a 2 casas em cada linha; a diferença vai para EXPENSES, de modo que
  *       a soma das linhas é sempre igual à receita.</li>
  *   <li>Adiantamentos são descontados na linha da própria pessoa (como sócio ou como profissional).
@@ -29,13 +34,25 @@ public final class SplitCalculator {
     private SplitCalculator() {
     }
 
-    public record Rule(SplitDestination destination, UUID partnerId, BigDecimal percentage) {
+    public record Rule(SplitDestination destination, UUID partnerId, UUID professionalId, BigDecimal percentage) {
         public Rule {
             Objects.requireNonNull(destination);
             Objects.requireNonNull(percentage);
             if ((destination == SplitDestination.PARTNER) != (partnerId != null)) {
                 throw new IllegalArgumentException("partnerId é obrigatório só para PARTNER");
             }
+            if (professionalId != null && destination != SplitDestination.PROFESSIONALS) {
+                throw new IllegalArgumentException("professionalId só é permitido em PROFESSIONALS");
+            }
+        }
+
+        public Rule(SplitDestination destination, UUID partnerId, BigDecimal percentage) {
+            this(destination, partnerId, null, percentage);
+        }
+
+        /** Percentagem própria de um profissional: fica fora da soma dos 100%. */
+        public boolean isProfessionalOwn() {
+            return professionalId != null;
         }
     }
 
@@ -70,16 +87,21 @@ public final class SplitCalculator {
             }
             total = total.add(Money.normalize(amount));
         }
-        BigDecimal sum = rules.stream().map(Rule::percentage).reduce(BigDecimal.ZERO, BigDecimal::add);
-        if (!rules.isEmpty() && sum.compareTo(Money.HUNDRED) != 0) {
+        List<Rule> shared = rules.stream().filter(r -> !r.isProfessionalOwn()).toList();
+        BigDecimal sum = shared.stream().map(Rule::percentage).reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (!shared.isEmpty() && sum.compareTo(Money.HUNDRED) != 0) {
             throw new IllegalArgumentException("As regras têm de somar 100%: " + sum);
         }
         final BigDecimal revenue = total;
         List<Line> lines = new ArrayList<>();
 
         // 1. Profissionais: percentagem sobre a produção individual (maior facturação primeiro)
-        BigDecimal professionalsRate = rules.stream().filter(r -> r.destination() == SplitDestination.PROFESSIONALS)
-                .map(Rule::percentage).findFirst().orElse(null);
+        BigDecimal baseRate = shared.stream().filter(r -> r.destination() == SplitDestination.PROFESSIONALS)
+                .map(Rule::percentage).findFirst().orElse(Money.ZERO);
+        Map<UUID, BigDecimal> ownRates = new HashMap<>();
+        rules.stream().filter(Rule::isProfessionalOwn).forEach(r -> ownRates.put(r.professionalId(), r.percentage()));
+        // O que os profissionais com percentagem própria recebem a mais (positivo) ou a menos face à base
+        BigDecimal ownDifference = Money.ZERO;
         Set<UUID> professionals = new LinkedHashSet<>();
         revenueByProfessional.entrySet().stream()
                 .sorted(Map.Entry.<UUID, BigDecimal>comparingByValue().reversed()
@@ -88,39 +110,46 @@ public final class SplitCalculator {
         advances.byProfessional().keySet().stream().sorted().forEach(professionals::add);
         for (UUID professionalId : professionals) {
             BigDecimal base = Money.normalize(revenueByProfessional.getOrDefault(professionalId, Money.ZERO));
-            BigDecimal rate = professionalsRate == null ? Money.ZERO : professionalsRate;
+            BigDecimal rate = ownRates.getOrDefault(professionalId, baseRate);
             if (base.signum() == 0 && !advances.byProfessional().containsKey(professionalId)) {
                 continue;
             }
-            lines.add(line(SplitDestination.PROFESSIONALS, null, professionalId, base, rate,
-                    advances.byProfessional().get(professionalId)));
+            Line line = line(SplitDestination.PROFESSIONALS, null, professionalId, base, rate,
+                    advances.byProfessional().get(professionalId));
+            lines.add(line);
+            ownDifference = ownDifference.add(line.grossAmount().subtract(Money.percentage(base, baseRate)));
         }
 
-        // 2. Sócios: percentagem sobre a receita total
+        // 2. Sócios: percentagem sobre a receita total, menos a diferença paga aos profissionais com percentagem
+        // própria (os cêntimos de arredondamento vão para EXPENSES)
+        BigDecimal partnersRate = shared.stream().filter(r -> r.destination() == SplitDestination.PARTNER)
+                .map(Rule::percentage).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal partnersBase = partnersRate.signum() == 0 ? revenue
+                : revenue.subtract(ownDifference.multiply(Money.HUNDRED).divide(partnersRate, Money.SCALE, Money.ROUNDING));
         Set<UUID> partnersWithRule = new LinkedHashSet<>();
-        for (Rule rule : rules) {
+        for (Rule rule : shared) {
             if (rule.destination() == SplitDestination.PARTNER) {
                 partnersWithRule.add(rule.partnerId());
-                lines.add(line(SplitDestination.PARTNER, rule.partnerId(), null, revenue, rule.percentage(),
+                lines.add(line(SplitDestination.PARTNER, rule.partnerId(), null, partnersBase, rule.percentage(),
                         advances.byPartner().get(rule.partnerId())));
             }
         }
         advances.byPartner().keySet().stream().filter(p -> !partnersWithRule.contains(p)).sorted()
-                .forEach(p -> lines.add(line(SplitDestination.PARTNER, p, null, revenue, Money.ZERO,
+                .forEach(p -> lines.add(line(SplitDestination.PARTNER, p, null, partnersBase, Money.ZERO,
                         advances.byPartner().get(p))));
 
         // 3. Renda
-        rules.stream().filter(r -> r.destination() == SplitDestination.RENT).findFirst()
+        shared.stream().filter(r -> r.destination() == SplitDestination.RENT).findFirst()
                 .ifPresent(r -> lines.add(line(SplitDestination.RENT, null, null, revenue, r.percentage(), null)));
 
         // 4. Despesas, com a diferença de arredondamento
-        BigDecimal expensesRate = rules.stream().filter(r -> r.destination() == SplitDestination.EXPENSES)
+        BigDecimal expensesRate = shared.stream().filter(r -> r.destination() == SplitDestination.EXPENSES)
                 .map(Rule::percentage).findFirst().orElse(Money.ZERO);
         BigDecimal expensesGross = Money.percentage(revenue, expensesRate);
         BigDecimal distributed = lines.stream().map(Line::grossAmount).reduce(Money.ZERO, BigDecimal::add)
                 .add(expensesGross);
         BigDecimal roundingDifference = revenue.subtract(distributed);
-        boolean hasExpensesRule = rules.stream().anyMatch(r -> r.destination() == SplitDestination.EXPENSES);
+        boolean hasExpensesRule = shared.stream().anyMatch(r -> r.destination() == SplitDestination.EXPENSES);
         if (hasExpensesRule || roundingDifference.signum() != 0) {
             BigDecimal gross = expensesGross.add(roundingDifference);
             lines.add(new Line(SplitDestination.EXPENSES, null, null, revenue, Money.normalize(expensesRate), gross,

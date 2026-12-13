@@ -263,7 +263,8 @@ public class MonthlyClosingService {
         Map<String, Map<UUID, BigDecimal>> advanceTotals = advances.totals(period);
         return SplitCalculator.calculate(
                 visits.revenueByProfessional(period),
-                rules.stream().map(r -> new SplitCalculator.Rule(r.getDestination(), r.getPartnerId(), r.getPercentage()))
+                rules.stream().map(r -> new SplitCalculator.Rule(r.getDestination(), r.getPartnerId(),
+                                r.getProfessionalId(), r.getPercentage()))
                         .toList(),
                 new SplitCalculator.Advances(advanceTotals.get("partner"), advanceTotals.get("professional")));
     }
@@ -354,6 +355,10 @@ public class MonthlyClosingService {
             rule.put("destination", r.destination());
             rule.put("partnerId", r.partnerId());
             rule.put("partnerName", r.partnerName());
+            if (r.professionalId() != null) {
+                rule.put("professionalId", r.professionalId());
+                rule.put("professionalName", r.professionalName());
+            }
             rule.put("percentage", r.percentage());
             return rule;
         }).toList());

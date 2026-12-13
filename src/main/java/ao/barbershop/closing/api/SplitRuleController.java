@@ -35,6 +35,7 @@ public class SplitRuleController {
     public record RuleRequest(
             @NotNull SplitDestination destination,
             UUID partnerId,
+            UUID professionalId,
             @NotNull @DecimalMin(value = "0.00", inclusive = false) @DecimalMax("100.00")
             @Digits(integer = 3, fraction = 2) BigDecimal percentage) {
     }
@@ -65,6 +66,6 @@ public class SplitRuleController {
     @ResponseStatus(HttpStatus.CREATED)
     public RuleSet create(@Valid @RequestBody RuleSetRequest request) {
         return service.createRuleSet(request.validFrom(), request.rules().stream()
-                .map(r -> new RuleInput(r.destination(), r.partnerId(), r.percentage())).toList());
+                .map(r -> new RuleInput(r.destination(), r.partnerId(), r.professionalId(), r.percentage())).toList());
     }
 }

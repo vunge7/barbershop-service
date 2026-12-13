@@ -186,6 +186,98 @@ class SplitCalculatorTest {
         assertThat(line.netAmount()).isEqualByComparingTo("-500.00");
     }
 
+    static List<Rule> withOwnRate(UUID professionalId, String percentage) {
+        List<Rule> rules = new java.util.ArrayList<>(DEFAULT_RULES);
+        rules.add(new Rule(PROFESSIONALS, null, professionalId, bd(percentage)));
+        return rules;
+    }
+
+    @Test
+    void ownRateAboveTheBaseIsPaidByThePartners() {
+        // O barbeiro 1 tem contrato de 50%: recebe mais 50 000,00 do que com a base de 40%
+        Result result = SplitCalculator.calculate(
+                revenue(BARBER_1, "500000.00", BARBER_2, "600000.00", BARBER_3, "400000.00"),
+                withOwnRate(BARBER_1, "50.00"), Advances.none());
+
+        assertThat(professional(result, BARBER_1).percentage()).isEqualByComparingTo("50.00");
+        assertThat(professional(result, BARBER_1).grossAmount()).isEqualByComparingTo("250000.00");
+        assertThat(professional(result, BARBER_2).grossAmount()).isEqualByComparingTo("240000.00");
+        // Base dos sócios: 1 500 000 - 50 000 / 40% = 1 375 000; cada um fica com 20% (menos 25 000)
+        assertThat(partner(result, PARTNER_A).baseAmount()).isEqualByComparingTo("1375000.00");
+        assertThat(partner(result, PARTNER_A).grossAmount()).isEqualByComparingTo("275000.00");
+        assertThat(partner(result, PARTNER_B).grossAmount()).isEqualByComparingTo("275000.00");
+        // Despesas e renda não mudam
+        assertThat(single(result, EXPENSES).grossAmount()).isEqualByComparingTo("225000.00");
+        assertThat(single(result, RENT).grossAmount()).isEqualByComparingTo("75000.00");
+        assertThat(result.totalGross()).isEqualByComparingTo("1500000.00");
+    }
+
+    @Test
+    void ownRateBelowTheBaseGoesToThePartners() {
+        Result result = SplitCalculator.calculate(
+                revenue(BARBER_1, "500000.00", BARBER_2, "600000.00", BARBER_3, "400000.00"),
+                withOwnRate(BARBER_1, "30.00"), Advances.none());
+
+        assertThat(professional(result, BARBER_1).grossAmount()).isEqualByComparingTo("150000.00");
+        assertThat(partner(result, PARTNER_A).grossAmount()).isEqualByComparingTo("325000.00");
+        assertThat(partner(result, PARTNER_B).grossAmount()).isEqualByComparingTo("325000.00");
+        assertThat(single(result, EXPENSES).grossAmount()).isEqualByComparingTo("225000.00");
+        assertThat(result.totalGross()).isEqualByComparingTo("1500000.00");
+    }
+
+    @Test
+    void partnersShareTheDifferenceInProportionToTheirPercentages() {
+        List<Rule> rules = List.of(
+                new Rule(PROFESSIONALS, null, bd("40.00")),
+                new Rule(PARTNER, PARTNER_A, bd("30.00")),
+                new Rule(PARTNER, PARTNER_B, bd("10.00")),
+                new Rule(EXPENSES, null, bd("20.00")),
+                new Rule(PROFESSIONALS, null, BARBER_1, bd("60.00")));
+        Result result = SplitCalculator.calculate(revenue(BARBER_1, "100000.00", BARBER_2, "100000.00"), rules,
+                Advances.none());
+
+        // Mais 20 000,00 para o barbeiro 1: o sócio A paga 15 000,00 e o B 5 000,00
+        assertThat(partner(result, PARTNER_A).grossAmount()).isEqualByComparingTo("45000.00");
+        assertThat(partner(result, PARTNER_B).grossAmount()).isEqualByComparingTo("15000.00");
+        assertThat(result.totalGross()).isEqualByComparingTo("200000.00");
+    }
+
+    @Test
+    void withoutPartnersTheDifferenceComesFromExpenses() {
+        Result result = SplitCalculator.calculate(revenue(BARBER_1, "1000.00"),
+                List.of(new Rule(PROFESSIONALS, null, bd("50.00")), new Rule(EXPENSES, null, bd("50.00")),
+                        new Rule(PROFESSIONALS, null, BARBER_1, bd("60.00"))),
+                Advances.none());
+
+        assertThat(professional(result, BARBER_1).grossAmount()).isEqualByComparingTo("600.00");
+        assertThat(single(result, EXPENSES).grossAmount()).isEqualByComparingTo("400.00");
+    }
+
+    @Test
+    void manyRandomRevenuesWithOwnRatesAlwaysAddUpToRevenue() {
+        java.util.Random random = new java.util.Random(7);
+        for (int run = 0; run < 500; run++) {
+            Map<UUID, BigDecimal> revenue = new LinkedHashMap<>();
+            List<Rule> rules = new java.util.ArrayList<>(DEFAULT_RULES);
+            int count = 1 + random.nextInt(6);
+            for (int i = 0; i < count; i++) {
+                UUID id = UUID.randomUUID();
+                revenue.put(id, BigDecimal.valueOf(random.nextInt(10_000_000), 2));
+                if (random.nextBoolean()) {
+                    rules.add(new Rule(PROFESSIONALS, null, id, BigDecimal.valueOf(1 + random.nextInt(7000), 2)));
+                }
+            }
+            Result result = SplitCalculator.calculate(revenue, rules, Advances.none());
+            assertThat(result.totalGross()).isEqualByComparingTo(result.revenue());
+        }
+    }
+
+    @Test
+    void ownRateOnlyForProfessionals() {
+        assertThatThrownBy(() -> new Rule(PARTNER, PARTNER_A, BARBER_1, bd("10.00")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     @Test
     void rulesThatDoNotAddUpTo100AreRejected() {
         assertThatThrownBy(() -> SplitCalculator.calculate(revenue(BARBER_1, "1.00"),

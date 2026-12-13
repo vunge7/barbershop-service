@@ -5,6 +5,8 @@ import ao.barbershop.closing.domain.SplitRule;
 import ao.barbershop.closing.infra.SplitRuleRepository;
 import ao.barbershop.partners.PartnerService;
 import ao.barbershop.partners.PartnerSummary;
+import ao.barbershop.professionals.ProfessionalService;
+import ao.barbershop.professionals.ProfessionalSummary;
 import ao.barbershop.shared.audit.AuditAction;
 import ao.barbershop.shared.audit.AuditService;
 import ao.barbershop.shared.error.BusinessRuleException;
@@ -36,11 +38,12 @@ public class SplitRuleService {
 
     public static final String AUDIT_ENTITY = "SplitRule";
 
-    public record RuleInput(SplitDestination destination, UUID partnerId, BigDecimal percentage) {
+    /** Com professionalId (só em PROFESSIONALS): percentagem própria do profissional, fora da soma dos 100%. */
+    public record RuleInput(SplitDestination destination, UUID partnerId, UUID professionalId, BigDecimal percentage) {
     }
 
     public record RuleView(UUID id, SplitDestination destination, UUID partnerId, String partnerName,
-                           BigDecimal percentage) {
+                           UUID professionalId, String professionalName, BigDecimal percentage) {
     }
 
     public record RuleSet(LocalDate validFrom, LocalDate validTo, List<RuleView> rules) {
@@ -48,6 +51,7 @@ public class SplitRuleService {
 
     private final SplitRuleRepository rules;
     private final PartnerService partners;
+    private final ProfessionalService professionals;
     private final AuditService audit;
     private final List<PeriodGuard> guards;
 
@@ -56,10 +60,11 @@ public class SplitRuleService {
         void checkRulesCanStartOn(LocalDate validFrom);
     }
 
-    public SplitRuleService(SplitRuleRepository rules, PartnerService partners, AuditService audit,
-                            List<PeriodGuard> guards) {
+    public SplitRuleService(SplitRuleRepository rules, PartnerService partners, ProfessionalService professionals,
+                            AuditService audit, List<PeriodGuard> guards) {
         this.rules = rules;
         this.partners = partners;
+        this.professionals = professionals;
         this.audit = audit;
         this.guards = guards;
     }
@@ -108,7 +113,7 @@ public class SplitRuleService {
 
         List<SplitRule> created = new ArrayList<>();
         for (RuleInput input : inputs) {
-            SplitRule rule = rules.save(new SplitRule(input.destination(), input.partnerId(),
+            SplitRule rule = rules.save(new SplitRule(input.destination(), input.partnerId(), input.professionalId(),
                     Money.normalize(input.percentage()), validFrom));
             audit.record(AUDIT_ENTITY, rule.getId(), AuditAction.CREATE, null, toView(rule));
             created.add(rule);
@@ -140,11 +145,30 @@ public class SplitRuleService {
             } else if (input.partnerId() != null) {
                 throw new BusinessRuleException("Só as regras para sócio podem indicar um sócio.");
             }
-            String key = input.destination() + ":" + input.partnerId();
+            if (input.professionalId() != null) {
+                if (input.destination() != SplitDestination.PROFESSIONALS) {
+                    throw new BusinessRuleException("Só as regras para profissionais podem indicar um profissional.");
+                }
+                ProfessionalSummary professional = professionals.get(input.professionalId());
+                if (!professional.active()) {
+                    throw new BusinessRuleException("O profissional " + professional.name() + " está inactivo.");
+                }
+            }
+            String key = input.destination() + ":" + input.partnerId() + ":" + input.professionalId();
             if (!seen.add(key)) {
                 throw new BusinessRuleException("Há destinos repetidos no conjunto de regras.");
             }
-            total = total.add(input.percentage());
+            // A percentagem própria de um profissional não entra nos 100%
+            if (input.professionalId() == null) {
+                total = total.add(input.percentage());
+            }
+        }
+        boolean hasBase = inputs.stream()
+                .anyMatch(i -> i.destination() == SplitDestination.PROFESSIONALS && i.professionalId() == null);
+        boolean hasOwn = inputs.stream().anyMatch(i -> i.professionalId() != null);
+        if (hasOwn && !hasBase) {
+            throw new BusinessRuleException(
+                    "Indique a percentagem base dos profissionais antes das percentagens por profissional.");
         }
         if (total.compareTo(Money.HUNDRED) != 0) {
             throw new BusinessRuleException("As percentagens somam " + format(total)
@@ -152,21 +176,25 @@ public class SplitRuleService {
         }
     }
 
-    /** Ordem de apresentação: profissionais, sócios, despesas, renda. */
-    private static final Comparator<SplitRule> ORDER = Comparator
-            .comparing(SplitRule::getDestination)
-            .thenComparing(SplitRule::getPercentage, Comparator.reverseOrder());
+    /** Ordem de apresentação: profissionais (a base primeiro), sócios, despesas, renda. */
+    private static final Comparator<RuleView> ORDER = Comparator
+            .comparing(RuleView::destination)
+            .thenComparing(r -> r.professionalId() != null)
+            .thenComparing(RuleView::percentage, Comparator.reverseOrder())
+            .thenComparing(r -> r.professionalName() == null ? "" : r.professionalName());
 
     private RuleSet toSet(List<SplitRule> set) {
         SplitRule first = set.get(0);
         return new RuleSet(first.getValidFrom(), first.getValidTo(),
-                set.stream().sorted(ORDER).map(this::toView).toList());
+                set.stream().map(this::toView).sorted(ORDER).toList());
     }
 
     private RuleView toView(SplitRule rule) {
         String partnerName = rule.getPartnerId() == null ? null : partners.get(rule.getPartnerId()).name();
+        String professionalName = rule.getProfessionalId() == null ? null
+                : professionals.get(rule.getProfessionalId()).name();
         return new RuleView(rule.getId(), rule.getDestination(), rule.getPartnerId(), partnerName,
-                rule.getPercentage());
+                rule.getProfessionalId(), professionalName, rule.getPercentage());
     }
 
     private static String format(BigDecimal value) {

@@ -230,6 +230,26 @@ class VisitsIT extends ApiTest {
     }
 
     @Test
+    void summaryUsesTheProfessionalsOwnRate() throws Exception {
+        postJson("/api/v1/split-rules", f.manager(), """
+                {"validFrom":"2026-01-01","rules":[
+                  {"destination":"PROFESSIONALS","percentage":"50"},
+                  {"destination":"PROFESSIONALS","professionalId":"%s","percentage":"60"},
+                  {"destination":"PARTNER","partnerId":"%s","percentage":"20"},
+                  {"destination":"PARTNER","partnerId":"%s","percentage":"20"},
+                  {"destination":"EXPENSES","percentage":"10"}]}"""
+                .formatted(f.professional1Id(), f.partner1Id(), f.partner2Id()))
+                .andExpect(status().isCreated());
+        create(f.cashier(), visit(f.professional1Id(), "2026-10-05T10:00:00+01:00", f.haircutId()));
+        create(f.cashier(), visit(f.professional2Id(), "2026-10-06T10:00:00+01:00", f.haircutId()));
+        getJson("/api/v1/visits/summary?period=2026-10", f.manager())
+                .andExpect(jsonPath("$.professionalsRate").value("50.00"))
+                .andExpect(jsonPath("$.rows[?(@.professionalId == '%s')].rate".formatted(f.professional1Id())).value("60.00"))
+                .andExpect(jsonPath("$.rows[?(@.professionalId == '%s')].estimatedShare".formatted(f.professional1Id())).value("1800.00"))
+                .andExpect(jsonPath("$.rows[?(@.professionalId == '%s')].estimatedShare".formatted(f.professional2Id())).value("1500.00"));
+    }
+
+    @Test
     void tenantCannotSeeOrChangeAnotherTenantsVisits() throws Exception {
         String visitOfA = create(managerA(), visit("a2000000-0000-0000-0000-000000000002", "2026-02-02T10:00:00+01:00",
                 "a4000000-0000-0000-0000-000000000001"));

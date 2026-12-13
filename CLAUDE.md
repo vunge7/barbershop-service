@@ -63,6 +63,11 @@ A module calls another only through that module's public service, never through 
   - `PARTNER` A 20%, `PARTNER` B 20% — of total revenue, regardless of who served the customer.
   - `EXPENSES` 15% — credited to the expenses envelope.
   - `RENT` 5% — credited to the rent envelope.
+- **Own rate per professional** (contract): a `PROFESSIONALS` rule with `professional_id` overrides the base rate
+  for that professional (higher or lower). It is outside the 100% and needs the base rule in the same set. What the
+  professional gets above the base comes out of the partners' share, and what they get below goes to the partners,
+  in proportion to their percentages: the partners' base becomes revenue − difference ÷ (sum of the partners'
+  percentages). Without partner rules the difference goes to the `EXPENSES` envelope.
 - **Envelopes** (`EXPENSES`, `RENT`): accounts with a balance. The closing of an open month is recalculated
   automatically on every visit change, so the envelopes are credited as visits come in; each paid expense debits
   the envelope set on the expense. An expense can never take more than the envelope's available balance (the
@@ -122,7 +127,7 @@ A module calls another only through that module's public service, never through 
 | `advance` | id, tenant_id, partner_id, professional_id, amount, advance_date, description |
 | `loan` | id, tenant_id, partner_id, lender_name, amount, loan_date, envelope, description, created_by |
 | `loan_repayment` | id, tenant_id, loan_id, amount, repayment_date, description, created_by |
-| `split_rule` | id, tenant_id, destination, partner_id, percentage, valid_from, valid_to |
+| `split_rule` | id, tenant_id, destination, partner_id, professional_id, percentage, valid_from, valid_to |
 | `monthly_closing` | id, tenant_id, period (`YYYY-MM`), revenue, status, rules_snapshot, closed_at |
 | `closing_approval` | closing_id, partner_id, approved_at |
 | `closing_line` | id, closing_id, destination, partner_id, professional_id, base_amount, percentage, gross_amount, advances, net_amount, paid_at |

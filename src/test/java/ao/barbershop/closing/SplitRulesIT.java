@@ -109,6 +109,71 @@ class SplitRulesIT extends ApiTest {
                 .andExpect(status().isUnprocessableEntity());
     }
 
+    private String ownRateSet(String professionalId, String percentage) {
+        return """
+                {"validFrom":"2026-01-01","rules":[
+                  {"destination":"PROFESSIONALS","percentage":"40"},
+                  {"destination":"PROFESSIONALS","professionalId":"%s","percentage":"%s"},
+                  {"destination":"PARTNER","partnerId":"%s","percentage":"20"},
+                  {"destination":"PARTNER","partnerId":"%s","percentage":"20"},
+                  {"destination":"EXPENSES","percentage":"15"},
+                  {"destination":"RENT","percentage":"5"}]}"""
+                .formatted(professionalId, percentage, partner1, partner2);
+    }
+
+    @Test
+    void professionalOwnRateStaysOutOfThe100Percent() throws Exception {
+        String professional = read(postJson("/api/v1/professionals", manager, "{\"name\":\"Zeca\"}"), "$.id");
+
+        postJson("/api/v1/split-rules", manager, ownRateSet(professional, "55"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.rules", hasSize(6)))
+                .andExpect(jsonPath("$.rules[0].professionalId").doesNotExist())
+                .andExpect(jsonPath("$.rules[0].percentage").value("40.00"))
+                .andExpect(jsonPath("$.rules[1].professionalId").value(professional))
+                .andExpect(jsonPath("$.rules[1].professionalName").value("Zeca"))
+                .andExpect(jsonPath("$.rules[1].percentage").value("55.00"));
+    }
+
+    @Test
+    void professionalOwnRateNeedsTheBaseRate() throws Exception {
+        String professional = read(postJson("/api/v1/professionals", manager, "{\"name\":\"Zeca\"}"), "$.id");
+
+        postJson("/api/v1/split-rules", manager, """
+                {"validFrom":"2026-01-01","rules":[
+                  {"destination":"PROFESSIONALS","professionalId":"%s","percentage":"50"},
+                  {"destination":"EXPENSES","percentage":"100"}]}""".formatted(professional))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.detail").value(
+                        "Indique a percentagem base dos profissionais antes das percentagens por profissional."));
+    }
+
+    @Test
+    void professionalOwnRateIsRejectedForInactiveOrRepeatedProfessionals() throws Exception {
+        String professional = read(postJson("/api/v1/professionals", manager, "{\"name\":\"Zeca\"}"), "$.id");
+
+        postJson("/api/v1/split-rules", manager, """
+                {"validFrom":"2026-01-01","rules":[
+                  {"destination":"PROFESSIONALS","percentage":"85"},
+                  {"destination":"PROFESSIONALS","professionalId":"%1$s","percentage":"50"},
+                  {"destination":"PROFESSIONALS","professionalId":"%1$s","percentage":"60"},
+                  {"destination":"EXPENSES","percentage":"15"}]}""".formatted(professional))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.detail").value("Há destinos repetidos no conjunto de regras."));
+
+        putJson("/api/v1/professionals/" + professional, manager, "{\"name\":\"Zeca\",\"active\":false}")
+                .andExpect(status().isOk());
+        postJson("/api/v1/split-rules", manager, ownRateSet(professional, "50"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.detail").value("O profissional Zeca está inactivo."));
+    }
+
+    @Test
+    void professionalOwnRateCannotPointToAnotherTenantsProfessional() throws Exception {
+        postJson("/api/v1/split-rules", manager, ownRateSet("b2000000-0000-0000-0000-000000000001", "50"))
+                .andExpect(status().isNotFound());
+    }
+
     @Test
     void ruleCannotPointToAnotherTenantsPartner() throws Exception {
         postJson("/api/v1/split-rules", manager, """
