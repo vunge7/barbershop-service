@@ -4,5 +4,7 @@ package ao.barbershop.expenses.domain;
 public enum ReferenceType {
     EXPENSE,
     CLOSING,
-    ADJUSTMENT
+    ADJUSTMENT,
+    LOAN,
+    LOAN_REPAYMENT
 }
