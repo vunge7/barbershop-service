@@ -230,6 +230,36 @@ class VisitsIT extends ApiTest {
     }
 
     @Test
+    void incomeByPaymentMethodCountsOnlyCompletedVisitsInTheRange() throws Exception {
+        String paid = """
+                {"professionalId":"%s","serviceIds":["%s"],"paymentMethod":"%s","visitedAt":"%s"}""";
+        create(f.cashier(), paid.formatted(f.professional1Id(), f.haircutId(), "CASH", "2026-11-03T09:00:00+01:00"));
+        create(f.cashier(), paid.formatted(f.professional2Id(), f.beardId(), "CASH", "2026-11-03T10:00:00+01:00"));
+        create(f.cashier(), paid.formatted(f.professional1Id(), f.haircutId(), "MULTICAIXA_EXPRESS", "2026-11-03T11:00:00+01:00"));
+        String voided = create(f.cashier(), paid.formatted(f.professional1Id(), f.haircutId(), "CARD", "2026-11-03T12:00:00+01:00"));
+        postJson("/api/v1/visits/" + voided + "/void", f.manager(), "{\"reason\":\"Erro\"}").andExpect(status().isOk());
+        create(f.cashier(), paid.formatted(f.professional1Id(), f.haircutId(), "CARD", "2026-11-04T09:00:00+01:00"));
+
+        getJson("/api/v1/visits/by-payment-method?from=2026-11-03&to=2026-11-03", f.cashier())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value("8000.00"))
+                .andExpect(jsonPath("$.rows", hasSize(2)))
+                .andExpect(jsonPath("$.rows[0].paymentMethod").value("CASH"))
+                .andExpect(jsonPath("$.rows[0].visits").value(2))
+                .andExpect(jsonPath("$.rows[0].total").value("5000.00"))
+                .andExpect(jsonPath("$.rows[1].paymentMethod").value("MULTICAIXA_EXPRESS"))
+                .andExpect(jsonPath("$.rows[1].total").value("3000.00"));
+        getJson("/api/v1/visits/by-payment-method?from=2026-11-01&to=2026-11-30", f.manager())
+                .andExpect(jsonPath("$.total").value("11000.00"))
+                .andExpect(jsonPath("$.rows", hasSize(3)));
+        getJson("/api/v1/visits/by-payment-method?from=2026-11-01&to=2026-11-30", f.professionalUser())
+                .andExpect(status().isForbidden());
+        // Outro tenant não vê nada deste
+        getJson("/api/v1/visits/by-payment-method?from=2026-11-03&to=2026-11-03", managerB())
+                .andExpect(jsonPath("$.total").value("0.00"));
+    }
+
+    @Test
     void tenantCannotSeeOrChangeAnotherTenantsVisits() throws Exception {
         String visitOfA = create(managerA(), visit("a2000000-0000-0000-0000-000000000002", "2026-02-02T10:00:00+01:00",
                 "a4000000-0000-0000-0000-000000000001"));

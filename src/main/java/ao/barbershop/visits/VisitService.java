@@ -183,6 +183,20 @@ public class VisitService {
         return new VisitSummary(period, rate, rows, total);
     }
 
+    /** Entradas por método de pagamento entre duas datas (inclusive), do maior para o menor. */
+    public PaymentSummary paymentSummary(LocalDate from, LocalDate to) {
+        if (to.isBefore(from)) {
+            throw new BusinessRuleException("A data final é anterior à data inicial.");
+        }
+        List<PaymentSummary.Row> rows = new ArrayList<>();
+        for (Object[] row : visits.revenueByPaymentMethod(periods.startOf(from), periods.startOf(to.plusDays(1)))) {
+            rows.add(new PaymentSummary.Row((PaymentMethod) row[0], (Long) row[2], Money.normalize((BigDecimal) row[1])));
+        }
+        rows.sort(Comparator.comparing(PaymentSummary.Row::total).reversed());
+        BigDecimal total = rows.stream().map(PaymentSummary.Row::total).reduce(Money.ZERO, BigDecimal::add);
+        return new PaymentSummary(from, to, rows, total);
+    }
+
     /** Receita do mês (atendimentos COMPLETED) por profissional, para o fecho. */
     public Map<UUID, BigDecimal> revenueByProfessional(YearMonth period) {
         Map<UUID, BigDecimal> revenue = new HashMap<>();

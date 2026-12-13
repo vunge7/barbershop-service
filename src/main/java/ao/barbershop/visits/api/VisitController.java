@@ -1,5 +1,6 @@
 package ao.barbershop.visits.api;
 
+import ao.barbershop.visits.PaymentSummary;
 import ao.barbershop.visits.VisitService;
 import ao.barbershop.visits.VisitService.VisitInput;
 import ao.barbershop.visits.VisitSummary;
@@ -91,6 +92,17 @@ public class VisitController {
         LocalDate today = LocalDate.now(clock);
         LocalDate start = from == null ? today : from;
         return service.list(start, to == null ? (from == null ? today : start) : to, professionalId, status);
+    }
+
+    /** Quanto entrou por método de pagamento (por omissão, hoje). */
+    @GetMapping("/by-payment-method")
+    @PreAuthorize("hasAnyRole('PARTNER', 'MANAGER', 'CASHIER')")
+    public PaymentSummary byPaymentMethod(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        LocalDate today = LocalDate.now(clock);
+        LocalDate start = from == null ? today : from;
+        return service.paymentSummary(start, to == null ? (from == null ? today : start) : to);
     }
 
     @GetMapping("/{id}")
