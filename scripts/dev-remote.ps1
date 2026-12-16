@@ -44,7 +44,7 @@ if (-not $Tunnel) {
         Pop-Location
     }
     # Sem -Api pára uma API deixada a correr por um -Api anterior (a porta 8080 fica para a API local)
-    $services = if ($Api) { '--build postgres keycloak minio api' } else { "postgres keycloak minio && $compose stop api" }
+    $services = if ($Api) { '--build postgres keycloak minio api' } else { "--build postgres keycloak minio && $compose stop api" }
     $remote = @"
 set -e
 mkdir -p $remoteDir && rm -rf $remoteDir/src $remoteDir/backend

@@ -100,7 +100,13 @@ alias dc='docker compose -p barbershop-vdnha9 -f docker-compose.yml -f docker-co
 dc exec -e APP_URL=https://<web app> keycloak bash /opt/keycloak/data/import/setup-web-client.sh
 # first start on empty volumes only: align the admin client secret
 dc exec keycloak bash /opt/keycloak/data/import/setup-admin-client.sh
+# once, on a realm imported before the login theme existed: switch it to the barbershop theme
+dc exec keycloak bash /opt/keycloak/data/import/setup-login-theme.sh
 ```
+
+The Keycloak login pages use the `barbershop` theme (`infra/keycloak-themes`): it extends `keycloak.v2` and only
+changes the CSS (the web app's dark entry screen, brand orange, Plus Jakarta Sans and the two poles) and a few
+`pt-AO` texts. It is copied into the Keycloak image at build time, so a theme change ships with the next deploy.
 
 Keycloak realm changes in `infra/keycloak/realm-barbershop.json` are imported only on a fresh `kcdata` volume, so
 apply them in the admin console or with the setup scripts.

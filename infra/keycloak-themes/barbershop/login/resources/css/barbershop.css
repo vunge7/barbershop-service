@@ -1,0 +1,415 @@
+/* Aspecto da app web (ecrã de entrada) por cima do keycloak.v2: fundo escuro do menu, laranja de marca,
+   Plus Jakarta Sans e os dois postes (barbearia e salão) pendurados do topo. Sempre escuro, como a entrada da app,
+   para a passagem da app para o login não se notar. */
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("../fonts/plus-jakarta-sans-latin.woff2") format("woff2");
+}
+
+:root {
+  --bs-nav: #1d1d21;
+  --bs-field: #2b2b31;
+  --bs-field-hover: #33333a;
+  --bs-ink: #f4f4f5;
+  --bs-muted: #a3a3ad;
+  --bs-brand: #ea580c;
+  --bs-brand-strong: #c2410c;
+  --bs-link: #ff8641;
+  --bs-salon: #b4235f;
+  --bs-danger-soft: rgb(239 68 68 / 0.15);
+  --bs-danger-ink: #fecaca;
+  --bs-font: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --pf-v5-global--FontFamily--text: var(--bs-font);
+  --pf-v5-global--FontFamily--heading: var(--bs-font);
+  --pf-v5-global--link--Color: var(--bs-link);
+  --pf-v5-global--link--Color--hover: var(--bs-link);
+  color-scheme: dark;
+}
+
+.login-pf body {
+  background: var(--bs-nav);
+  color: var(--bs-ink);
+  font-family: var(--bs-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Postes: base branca, riscas (ou ondas) da marca a correr e um brilho de cilindro por cima */
+.login-pf body::before,
+.login-pf body::after {
+  content: "";
+  position: fixed;
+  top: 0;
+  z-index: 0;
+  width: 56px;
+  border-radius: 0 0 999px 999px;
+  pointer-events: none;
+  background-color: #f4f4f5;
+}
+
+.login-pf body::before {
+  left: 24px;
+  height: 22vh;
+  background-image:
+    linear-gradient(90deg, rgb(0 0 0 / 0.5), rgb(255 255 255 / 0.3) 28%, transparent 55%, rgb(0 0 0 / 0.6)),
+    linear-gradient(45deg, var(--bs-brand) 25%, transparent 25% 50%, var(--bs-brand) 50% 75%, transparent 75%);
+  background-size: 100% 100%, 36px 36px;
+  animation: bs-stripes 1.6s linear infinite;
+}
+
+.login-pf body::after {
+  left: 100px;
+  height: 15vh;
+  background-image:
+    linear-gradient(90deg, rgb(0 0 0 / 0.5), rgb(255 255 255 / 0.3) 28%, transparent 55%, rgb(0 0 0 / 0.6)),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='14'%3E%3Cpath d='M0 7Q10 1 20 7T40 7' fill='none' stroke='%23b4235f' stroke-width='4.5'/%3E%3C/svg%3E");
+  background-size: 100% 100%, 40px 14px;
+  animation: bs-waves 2.2s linear infinite;
+}
+
+@keyframes bs-stripes {
+  from {
+    background-position: 0 0, 0 0;
+  }
+  to {
+    background-position: 0 0, 0 -36px;
+  }
+}
+
+@keyframes bs-waves {
+  from {
+    background-position: 0 0, 0 0;
+  }
+  to {
+    background-position: 0 0, 40px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-pf body::before,
+  .login-pf body::after {
+    animation: none;
+  }
+}
+
+/* Coluna única alinhada à esquerda, abaixo dos postes no telefone */
+.login-pf .pf-v5-c-login {
+  position: relative;
+  z-index: 1;
+  display: block;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: calc(22vh + 2rem) 24px max(2rem, env(safe-area-inset-bottom));
+  background: none;
+}
+
+.login-pf .pf-v5-c-login__container {
+  display: block;
+  width: 100%;
+  max-width: 26rem;
+  margin: 0;
+  padding: 0;
+}
+
+/* No computador: formulário à esquerda, a meio da altura, e os postes à direita com a altura quase toda */
+@media (min-width: 1024px) {
+  .login-pf .pf-v5-c-login {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 4rem 40px;
+  }
+
+  .login-pf .pf-v5-c-login__container {
+    margin-left: max(0px, calc(50% - 30rem));
+  }
+
+  .login-pf body::before,
+  .login-pf body::after {
+    left: auto;
+    width: 96px;
+  }
+
+  .login-pf body::before {
+    right: calc(max(40px, 50% - 30rem) + 96px + 28px);
+    height: 86vh;
+  }
+
+  .login-pf body::after {
+    right: max(40px, calc(50% - 30rem));
+    height: 62vh;
+  }
+}
+
+/* Cabeçalho: o nome do produto, discreto, por cima do título */
+.login-pf #kc-header {
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.login-pf #kc-header-wrapper {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.4;
+  text-align: left;
+  text-transform: none;
+  color: var(--bs-muted) !important;
+}
+
+/* Sem cartão: o formulário assenta directamente no fundo */
+.login-pf .pf-v5-c-login__main {
+  margin: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.login-pf .pf-v5-c-login__main-header {
+  display: block;
+  padding: 0;
+}
+
+/* Só há uma língua para quem usa a app */
+.login-pf .pf-v5-c-login__main-header-utilities {
+  display: none;
+}
+
+.login-pf #kc-page-title {
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  color: var(--bs-ink);
+  text-wrap: balance;
+}
+
+.login-pf .pf-v5-c-login__main-body,
+.login-pf .pf-v5-c-login__main-footer {
+  padding: 0;
+}
+
+.login-pf .pf-v5-c-login__main-body {
+  margin-top: 28px;
+}
+
+.login-pf .pf-v5-c-login__main-footer:not(:empty) {
+  margin-top: 20px;
+}
+
+.login-pf .pf-v5-c-form {
+  gap: 20px;
+}
+
+.login-pf .pf-v5-c-form__group:not(:has(*)) {
+  display: none;
+}
+
+.login-pf .pf-v5-c-form__label,
+.login-pf .pf-v5-c-form__label-text {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--bs-muted);
+}
+
+.login-pf .pf-v5-c-form__label {
+  padding-bottom: 8px;
+}
+
+/* Campos: blocos arredondados do mesmo cinza dos campos da app, sem as linhas do PatternFly */
+.login-pf .pf-v5-c-form-control {
+  --pf-v5-c-form-control--BackgroundColor: transparent;
+  --pf-v5-c-form-control--Color: var(--bs-ink);
+  min-height: 52px;
+  border-radius: 16px;
+  background: var(--bs-field);
+  color: var(--bs-ink);
+  transition: background-color 0.15s;
+}
+
+.login-pf .pf-v5-c-form-control::before,
+.login-pf .pf-v5-c-form-control::after,
+.login-pf .pf-v5-c-button.pf-m-control::before,
+.login-pf .pf-v5-c-button.pf-m-control::after {
+  display: none;
+}
+
+.login-pf .pf-v5-c-form-control:hover {
+  background: var(--bs-field-hover);
+}
+
+.login-pf .pf-v5-c-form-control > :is(input, select, textarea) {
+  padding: 14px 16px;
+  font-family: var(--bs-font);
+  font-size: 16px;
+  color: var(--bs-ink);
+  background: transparent;
+  caret-color: var(--bs-brand);
+  outline: none;
+}
+
+.login-pf .pf-v5-c-form-control > input:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 100px var(--bs-field) inset;
+  -webkit-text-fill-color: var(--bs-ink);
+  border-radius: 16px;
+}
+
+.login-pf .pf-v5-c-form-control:focus-within {
+  outline: 2px solid var(--bs-brand);
+  outline-offset: 2px;
+}
+
+.login-pf .pf-v5-c-form-control:has(> [aria-invalid="true"]) {
+  outline: 2px solid #f87171;
+  outline-offset: 2px;
+}
+
+/* Palavra-passe: campo e botão do olho formam um só bloco */
+.login-pf .pf-v5-c-input-group {
+  border-radius: 16px;
+  background: var(--bs-field);
+}
+
+.login-pf .pf-v5-c-input-group .pf-v5-c-form-control {
+  background: transparent;
+}
+
+.login-pf .pf-v5-c-input-group:has(:focus-visible) {
+  outline: 2px solid var(--bs-brand);
+  outline-offset: 2px;
+}
+
+.login-pf .pf-v5-c-input-group .pf-v5-c-form-control:focus-within,
+.login-pf .pf-v5-c-input-group .pf-v5-c-form-control:has(> [aria-invalid="true"]) {
+  outline: none;
+}
+
+.login-pf .pf-v5-c-input-group:has([aria-invalid="true"]) {
+  outline: 2px solid #f87171;
+  outline-offset: 2px;
+}
+
+.login-pf .pf-v5-c-button.pf-m-control {
+  width: 52px;
+  height: 100%;
+  min-height: 52px;
+  border-radius: 0 16px 16px 0;
+  background: transparent;
+  color: var(--bs-muted);
+}
+
+.login-pf .pf-v5-c-button.pf-m-control:hover {
+  color: var(--bs-ink);
+}
+
+/* Botão principal: o mesmo do "Entrar" da app */
+.login-pf .pf-v5-c-form__actions {
+  margin: 8px 0 0;
+}
+
+.login-pf .pf-v5-c-form__actions > * {
+  margin: 0;
+}
+
+.login-pf .pf-v5-c-button.pf-m-primary {
+  min-height: 56px;
+  padding: 0 24px;
+  border-radius: 999px;
+  background: var(--bs-brand);
+  color: #fff;
+  font-family: var(--bs-font);
+  font-size: 16px;
+  font-weight: 600;
+  transition: background-color 0.15s, transform 0.15s;
+}
+
+.login-pf .pf-v5-c-button.pf-m-primary::after {
+  display: none;
+}
+
+.login-pf .pf-v5-c-button.pf-m-primary:hover {
+  background: var(--bs-brand-strong);
+}
+
+.login-pf .pf-v5-c-button.pf-m-primary:active {
+  transform: scale(0.98);
+}
+
+.login-pf .pf-v5-c-button:focus-visible {
+  outline: 2px solid var(--bs-brand);
+  outline-offset: 2px;
+}
+
+.login-pf .pf-v5-c-button.pf-m-secondary,
+.login-pf .pf-v5-c-button.pf-m-link {
+  border-radius: 999px;
+  color: var(--bs-link);
+}
+
+.login-pf .pf-v5-c-button.pf-m-secondary::after {
+  border-color: var(--bs-link);
+  border-radius: 999px;
+}
+
+.login-pf a {
+  color: var(--bs-link);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+.login-pf .pf-v5-c-check__label,
+.login-pf .pf-v5-c-login__main-footer-band,
+.login-pf #kc-info,
+.login-pf .instruction {
+  color: var(--bs-muted);
+}
+
+.login-pf .pf-v5-c-check__input {
+  accent-color: var(--bs-brand);
+}
+
+.login-pf .pf-v5-c-login__main-footer-band {
+  margin: 0;
+  padding: 16px 0 0;
+  background: none;
+  border: 0;
+}
+
+/* Erros: o mesmo vermelho suave da app, sem a barra lateral do PatternFly */
+.login-pf .pf-v5-c-helper-text__item-text.pf-m-error,
+.login-pf .pf-v5-c-helper-text__item.pf-m-error {
+  color: #fca5a5;
+  font-size: 14px;
+}
+
+.login-pf .pf-v5-c-alert {
+  border: 0;
+  border-radius: 16px;
+  padding: 12px 16px;
+  background: rgb(255 255 255 / 0.08);
+  box-shadow: none;
+  color: var(--bs-ink);
+}
+
+.login-pf .pf-v5-c-alert::before {
+  display: none;
+}
+
+.login-pf .pf-v5-c-alert.pf-m-danger {
+  background: var(--bs-danger-soft);
+}
+
+.login-pf .pf-v5-c-alert.pf-m-danger,
+.login-pf .pf-v5-c-alert.pf-m-danger .pf-v5-c-alert__title,
+.login-pf .pf-v5-c-alert.pf-m-danger .pf-v5-c-alert__icon {
+  color: var(--bs-danger-ink);
+}
+
+.login-pf .pf-v5-c-alert__title {
+  font-weight: 500;
+  color: inherit;
+}

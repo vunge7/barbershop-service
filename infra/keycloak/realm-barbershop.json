@@ -1,6 +1,7 @@
 {
   "realm": "barbershop",
   "displayName": "Barbearia",
+  "loginTheme": "barbershop",
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,
