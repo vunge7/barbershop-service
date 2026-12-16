@@ -69,7 +69,14 @@ A module calls another only through that module's public service, never through 
   professional gets above the base comes out of the partners' share, and what they get below goes to the partners,
   in proportion to their percentages: the partners' base becomes revenue − difference ÷ (sum of the partners'
   percentages). Without partner rules the difference goes to the `EXPENSES` envelope.
-- **Envelopes** (`EXPENSES`, `RENT`): accounts with a balance. The closing of an open month is recalculated
+- **Monthly salary per professional** (contract): a `SALARIES` rule with `professional_id` and `amount` (no
+  percentage), outside the 100%; it needs the base rule and excludes an own rate for the same professional. A salaried
+  professional gets no commission: the base rate over what all of them billed becomes a single `SALARIES` share of the
+  split, credited to the `SALARIES` envelope. The month's salaries are debited from that envelope by the closing and
+  paid per person (salary − advances). A surplus carries over; a shortfall leaves the envelope negative with an alert,
+  and the salary is still due. Salaries are due in full even without visits (no pro rata; the rules in force on the
+  1st count). The `SALARIES` envelope never pays expenses nor receives loans.
+- **Envelopes** (`EXPENSES`, `RENT`, `SALARIES`): accounts with a balance. The closing of an open month is recalculated
   automatically on every visit change, so the envelopes are credited as visits come in; each paid expense debits
   the envelope set on the expense. An expense can never take more than the envelope's available balance (the
   lowest month-end balance from the expense's month to the current month). A positive balance carries over. A
@@ -98,6 +105,8 @@ A module calls another only through that module's public service, never through 
   envelope so the lines always add up to the revenue.
 - Example that must pass in tests: revenue 1,500,000.00 → professionals 600,000.00; partner A 300,000.00;
   partner B 300,000.00; expenses 225,000.00; rent 75,000.00. A barber who billed 500,000.00 → 200,000.00.
+  If that barber has a salary of 150,000.00 instead: professionals 400,000.00; salaries 200,000.00; the barber gets
+  150,000.00 and 50,000.00 stays in the `SALARIES` envelope; the other shares do not change.
 
 ## Mandatory conventions
 
@@ -136,10 +145,10 @@ A module calls another only through that module's public service, never through 
 | `loan` | id, tenant_id, partner_id, lender_name, amount, loan_date, envelope, description, in_cash, created_by |
 | `loan_repayment` | id, tenant_id, loan_id, amount, repayment_date, description, in_cash, created_by |
 | `cash_session` | id, tenant_id, business_date, status, opening_float, opened_by, opened_at, counted_cash, expected_cash, difference, closing_notes, closed_by, closed_at |
-| `split_rule` | id, tenant_id, destination, partner_id, professional_id, percentage, valid_from, valid_to |
+| `split_rule` | id, tenant_id, destination, partner_id, professional_id, percentage, amount (only `SALARIES`), valid_from, valid_to |
 | `monthly_closing` | id, tenant_id, period (`YYYY-MM`), revenue, status, rules_snapshot, closed_at |
 | `closing_approval` | closing_id, partner_id, approved_at |
-| `closing_line` | id, closing_id, destination, partner_id, professional_id, base_amount, percentage, gross_amount, advances, net_amount, paid_at |
+| `closing_line` | id, closing_id, destination, partner_id, professional_id, base_amount, percentage, gross_amount, advances, net_amount, paid_at (`SALARIES` with `professional_id` = that person's salary, not part of the revenue split) |
 | `audit_log` | id, tenant_id, user_id, entity, entity_id, action, before, after, created_at |
 
 ## Commands

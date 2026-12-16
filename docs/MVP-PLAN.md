@@ -150,6 +150,29 @@ respect only the month lock, since they can be generated late for a day already 
 and loans leave the report (they stay in `audit_log`); the change float suggested for a day is the counted cash of
 the last closed day.
 
+## Phase 10 — Salaried professionals (`closing`)
+
+Requested by the shop: some professionals only get a fixed monthly salary, and the split must show a single salaries
+share next to the partners.
+
+- [x] `SALARIES` rule (`V13__salaries.sql`): professional + monthly `amount`, in the rule set (validity, history, audit
+      and closed-month protection come from there), outside the 100%.
+- [x] `SplitCalculator`: base rate over what the salaried professionals billed → one `SALARIES` line; salaries per
+      person in `Result.salaries`, so the split lines still add up to the revenue.
+- [x] Closing: `salaries` next to `lines`, statement, payment of each salary; `SALARIES` envelope credited with the
+      share (`CLOSING`) and debited with the month's salaries (`SALARY`); alerts for a negative envelope, advances
+      above the salary and an inactive professional who still has a salary.
+- [x] Visit summary: `salaried` on each row (no estimated commission).
+- [ ] Web app (in `barbershop-saas`): salary on the split rules screen, salaries on the closing and the new envelope.
+      Publish it before the first salary is recorded.
+
+**Acceptance:** `SplitCalculatorTest`, `SplitRulesIT`, `ClosingIT`, `CashReportIT` (cash = envelopes + owed).
+
+**Assumptions:** the expenses (15%) and rent (5%) shares stay; the salary is always a full month, taken from the rules
+in force on the 1st; it is due even if the envelope is short, so during an open month the envelope can be negative until
+enough revenue comes in; a month with no visits only accrues salaries once its closing is calculated;
+`professional.pay_type` stays unused.
+
 ---
 
 ## Open decisions (use the default until answered)
@@ -160,6 +183,7 @@ the last closed day.
 | Expenses above 15%: who covers the gap? | Negative envelope balance carries over + alert |
 | Does a partner also work as a professional? | Supported: gets both lines |
 | Monthly rent amount | Configurable recurring expense; alert when the `RENT` envelope goes negative |
+| Salaries above what the salaried professionals bring in: who covers the gap? | Negative `SALARIES` envelope balance carries over + alert |
 | Can professionals see total revenue? | No, only their own amounts |
 
 ## Out of MVP scope (do not build yet)
