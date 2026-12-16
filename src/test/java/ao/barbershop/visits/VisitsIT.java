@@ -345,4 +345,25 @@ class VisitsIT extends ApiTest {
                 "a4000000-0000-0000-0000-000000000001")).andExpect(status().isNotFound());
         getJson("/api/v1/visits/" + visitOfA, managerA()).andExpect(status().isOk());
     }
+
+    @Test
+    void salariedProfessionalHasNoEstimatedCommissionInTheSummary() throws Exception {
+        postJson("/api/v1/split-rules", f.manager(), """
+                {"validFrom":"2026-01-01","rules":[
+                  {"destination":"PROFESSIONALS","percentage":"40"},
+                  {"destination":"SALARIES","professionalId":"%s","amount":"150000"},
+                  {"destination":"EXPENSES","percentage":"60"}]}""".formatted(f.professional1Id()))
+                .andExpect(status().isCreated());
+        create(f.cashier(), visit(f.professional1Id(), "2026-10-05T10:00:00+01:00", f.haircutId()));
+        create(f.cashier(), visit(f.professional2Id(), "2026-10-06T10:00:00+01:00", f.beardId()));
+
+        getJson("/api/v1/visits/summary?period=2026-10", f.manager())
+                .andExpect(jsonPath("$.rows[0].professionalId").value(f.professional1Id()))
+                .andExpect(jsonPath("$.rows[0].salaried").value(true))
+                .andExpect(jsonPath("$.rows[0].total").value("3000.00"))
+                .andExpect(jsonPath("$.rows[0].rate").value("0.00"))
+                .andExpect(jsonPath("$.rows[0].estimatedShare").value("0.00"))
+                .andExpect(jsonPath("$.rows[1].salaried").value(false))
+                .andExpect(jsonPath("$.rows[1].estimatedShare").value("800.00"));
+    }
 }

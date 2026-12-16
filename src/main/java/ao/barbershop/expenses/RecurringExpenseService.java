@@ -101,6 +101,8 @@ public class RecurringExpenseService {
     }
 
     private static Envelope envelopeOf(RecurringInput input, ExpenseCategory category) {
-        return input.envelope() == null ? category.getDefaultEnvelope() : input.envelope();
+        Envelope envelope = input.envelope() == null ? category.getDefaultEnvelope() : input.envelope();
+        EnvelopeService.checkNotSalaries(envelope);
+        return envelope;
     }
 }

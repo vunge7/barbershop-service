@@ -206,4 +206,12 @@ class LoanIT extends ApiTest {
         postJson("/api/v1/loans", f.partner2(), """
                 {"lenderName":"X","amount":"100","loanDate":"2026-05-02"}""").andExpect(status().isCreated());
     }
+
+    @Test
+    void loanCannotGoToTheSalariesEnvelope() throws Exception {
+        thirdPartyLoan("Banco BAI", "1000", "2026-06-05", "SALARIES")
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.detail").value("O envelope dos salários só serve para pagar os salários do mês."));
+        getJson("/api/v1/loans", f.manager()).andExpect(jsonPath("$", hasSize(0)));
+    }
 }

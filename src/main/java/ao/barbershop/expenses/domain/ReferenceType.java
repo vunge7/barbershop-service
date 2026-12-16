@@ -4,6 +4,8 @@ package ao.barbershop.expenses.domain;
 public enum ReferenceType {
     EXPENSE,
     CLOSING,
+    /** Salários do mês, debitados pelo fecho no envelope dos salários. */
+    SALARY,
     ADJUSTMENT,
     LOAN,
     LOAN_REPAYMENT

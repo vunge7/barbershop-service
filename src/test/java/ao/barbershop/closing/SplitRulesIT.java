@@ -200,4 +200,76 @@ class SplitRulesIT extends ApiTest {
         postJson("/api/v1/split-rules", cashierA(), ruleSet("2026-01-01", "40", "20", "20", "15", "5"))
                 .andExpect(status().isForbidden());
     }
+
+    private String withRules(String validFrom, String... extraRules) {
+        return ruleSet(validFrom, "40", "20", "20", "15", "5")
+                .replace("]}", "," + String.join(",", extraRules) + "]}");
+    }
+
+    private String salaryRule(String professionalId, String amount) {
+        return "{\"destination\":\"SALARIES\",\"professionalId\":\"%s\",\"amount\":\"%s\"}".formatted(professionalId, amount);
+    }
+
+    private void assertRejected(String body, String detail) throws Exception {
+        postJson("/api/v1/split-rules", manager, body)
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.detail").value(detail));
+    }
+
+    @Test
+    void monthlySalaryStaysOutOfThe100PercentAndHasItsOwnValidity() throws Exception {
+        String professional = read(postJson("/api/v1/professionals", manager, "{\"name\":\"Zeca\"}"), "$.id");
+        postJson("/api/v1/split-rules", manager, ruleSet("2026-01-01", "40", "20", "20", "15", "5"))
+                .andExpect(status().isCreated());
+
+        postJson("/api/v1/split-rules", manager, withRules("2026-08-01", salaryRule(professional, "150000")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.rules", hasSize(6)))
+                .andExpect(jsonPath("$.rules[0].destination").value("PROFESSIONALS"))
+                .andExpect(jsonPath("$.rules[0].amount").doesNotExist())
+                .andExpect(jsonPath("$.rules[1].destination").value("SALARIES"))
+                .andExpect(jsonPath("$.rules[1].professionalName").value("Zeca"))
+                .andExpect(jsonPath("$.rules[1].amount").value("150000.00"))
+                .andExpect(jsonPath("$.rules[1].percentage").doesNotExist());
+
+        getJson("/api/v1/split-rules?date=2026-07-31", manager)
+                .andExpect(jsonPath("$.rules[?(@.destination == 'SALARIES')]", hasSize(0)));
+        getJson("/api/v1/split-rules?date=2026-08-01", manager)
+                .andExpect(jsonPath("$.rules[?(@.destination == 'SALARIES')]", hasSize(1)));
+    }
+
+    @Test
+    void invalidSalariesAreRejected() throws Exception {
+        String professional = read(postJson("/api/v1/professionals", manager, "{\"name\":\"Zeca\"}"), "$.id");
+        String from = "2026-01-01";
+
+        assertRejected(withRules(from, "{\"destination\":\"SALARIES\",\"amount\":\"1000\"}"),
+                "Um salário tem de indicar o profissional.");
+        assertRejected(withRules(from, "{\"destination\":\"SALARIES\",\"professionalId\":\"" + professional + "\"}"),
+                "O salário tem de ser maior que zero.");
+        assertRejected(withRules(from, "{\"destination\":\"SALARIES\",\"professionalId\":\"" + professional
+                + "\",\"amount\":\"1000\",\"percentage\":\"10\"}"), "Um salário é indicado por valor, não por percentagem.");
+        assertRejected(withRules(from, "{\"destination\":\"PROFESSIONALS\",\"professionalId\":\"" + professional
+                + "\",\"percentage\":\"50\",\"amount\":\"1000\"}"),
+                "Só os salários são indicados por valor; as outras regras são percentagens.");
+        assertRejected(withRules(from, salaryRule(professional, "1000"), salaryRule(professional, "2000")),
+                "Há destinos repetidos no conjunto de regras.");
+        assertRejected(withRules(from, salaryRule(professional, "1000"),
+                "{\"destination\":\"PROFESSIONALS\",\"professionalId\":\"" + professional + "\",\"percentage\":\"50\"}"),
+                "O profissional Zeca não pode ter salário e percentagem própria ao mesmo tempo.");
+        assertRejected("{\"validFrom\":\"2026-01-01\",\"rules\":[{\"destination\":\"EXPENSES\",\"percentage\":\"100\"},"
+                + salaryRule(professional, "1000") + "]}", "Indique a percentagem base dos profissionais antes dos salários.");
+        postJson("/api/v1/split-rules", manager, withRules(from, salaryRule(professional, "-5")))
+                .andExpect(status().isBadRequest());
+        // Sem percentagem, uma regra que não é salário continua a ser recusada
+        assertRejected("{\"validFrom\":\"2026-01-01\",\"rules\":[{\"destination\":\"EXPENSES\"}]}",
+                "Cada percentagem tem de ser maior que zero.");
+        postJson("/api/v1/split-rules", manager,
+                withRules(from, salaryRule("b2000000-0000-0000-0000-000000000001", "1000")))
+                .andExpect(status().isNotFound());
+
+        putJson("/api/v1/professionals/" + professional, manager, "{\"name\":\"Zeca\",\"active\":false}")
+                .andExpect(status().isOk());
+        assertRejected(withRules(from, salaryRule(professional, "1000")), "O profissional Zeca está inactivo.");
+    }
 }

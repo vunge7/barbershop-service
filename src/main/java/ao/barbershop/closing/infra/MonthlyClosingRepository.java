@@ -22,11 +22,10 @@ public interface MonthlyClosingRepository extends TenantRepository<MonthlyClosin
 
     Optional<MonthlyClosing> findFirstByStatusOrderByPeriodDesc(ClosingStatus status);
 
-    /** Valor líquido das linhas de sócios e profissionais marcadas como pagas antes de um instante. */
+    /** Valor líquido das linhas de sócios e profissionais (comissões e salários) marcadas como pagas antes de um instante. */
     @Query("""
             select sum(l.netAmount) from MonthlyClosing c join c.lines l
             where l.paidAt < :to
-              and l.destination in (ao.barbershop.closing.domain.SplitDestination.PARTNER,
-                                    ao.barbershop.closing.domain.SplitDestination.PROFESSIONALS)""")
+              and (l.partnerId is not null or l.professionalId is not null)""")
     BigDecimal paidBefore(@Param("to") Instant to);
 }

@@ -32,12 +32,14 @@ import java.util.UUID;
 @PreAuthorize("hasAnyRole('PARTNER', 'MANAGER')")
 public class SplitRuleController {
 
+    /** percentage em todos os destinos, excepto SALARIES, que leva amount (salário mensal); valida o serviço. */
     public record RuleRequest(
             @NotNull SplitDestination destination,
             UUID partnerId,
             UUID professionalId,
-            @NotNull @DecimalMin(value = "0.00", inclusive = false) @DecimalMax("100.00")
-            @Digits(integer = 3, fraction = 2) BigDecimal percentage) {
+            @DecimalMin(value = "0.00", inclusive = false) @DecimalMax("100.00")
+            @Digits(integer = 3, fraction = 2) BigDecimal percentage,
+            @DecimalMin(value = "0.00", inclusive = false) @Digits(integer = 12, fraction = 2) BigDecimal amount) {
     }
 
     public record RuleSetRequest(@NotNull LocalDate validFrom, @NotEmpty List<@Valid @NotNull RuleRequest> rules) {
@@ -66,6 +68,7 @@ public class SplitRuleController {
     @ResponseStatus(HttpStatus.CREATED)
     public RuleSet create(@Valid @RequestBody RuleSetRequest request) {
         return service.createRuleSet(request.validFrom(), request.rules().stream()
-                .map(r -> new RuleInput(r.destination(), r.partnerId(), r.professionalId(), r.percentage())).toList());
+                .map(r -> new RuleInput(r.destination(), r.partnerId(), r.professionalId(), r.percentage(), r.amount()))
+                .toList());
     }
 }

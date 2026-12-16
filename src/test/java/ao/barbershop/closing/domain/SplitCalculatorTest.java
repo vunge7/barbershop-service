@@ -16,6 +16,7 @@ import static ao.barbershop.closing.domain.SplitDestination.EXPENSES;
 import static ao.barbershop.closing.domain.SplitDestination.PARTNER;
 import static ao.barbershop.closing.domain.SplitDestination.PROFESSIONALS;
 import static ao.barbershop.closing.domain.SplitDestination.RENT;
+import static ao.barbershop.closing.domain.SplitDestination.SALARIES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -283,5 +284,98 @@ class SplitCalculatorTest {
         assertThatThrownBy(() -> SplitCalculator.calculate(revenue(BARBER_1, "1.00"),
                 List.of(new Rule(PROFESSIONALS, null, bd("99.00"))), Advances.none()))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    static Line salary(Result result, UUID id) {
+        return result.salaries().stream().filter(l -> id.equals(l.professionalId())).findFirst().orElseThrow();
+    }
+
+    @Test
+    void salariedProfessionalFeedsASingleSalariesShareInsteadOfACommission() {
+        // O barbeiro 1 tem salário de 150 000,00: os 40% do que facturou vão para a parte dos salários
+        Result result = SplitCalculator.calculate(
+                revenue(BARBER_1, "500000.00", BARBER_2, "600000.00", BARBER_3, "400000.00"),
+                DEFAULT_RULES, Map.of(BARBER_1, bd("150000.00")),
+                new Advances(Map.of(), Map.of(BARBER_1, bd("20000.00"))));
+
+        assertThat(result.lines()).extracting(Line::destination)
+                .containsExactly(PROFESSIONALS, PROFESSIONALS, SALARIES, PARTNER, PARTNER, EXPENSES, RENT);
+        assertThat(result.grossOf(PROFESSIONALS)).isEqualByComparingTo("400000.00");
+        Line share = single(result, SALARIES);
+        assertThat(share.professionalId()).isNull();
+        assertThat(share.baseAmount()).isEqualByComparingTo("500000.00");
+        assertThat(share.percentage()).isEqualByComparingTo("40.00");
+        assertThat(share.grossAmount()).isEqualByComparingTo("200000.00");
+        assertThat(share.advances()).isEqualByComparingTo("0.00");
+        // As outras partes não mudam e a divisão continua a somar a receita
+        assertThat(partner(result, PARTNER_A).grossAmount()).isEqualByComparingTo("300000.00");
+        assertThat(partner(result, PARTNER_B).grossAmount()).isEqualByComparingTo("300000.00");
+        assertThat(single(result, EXPENSES).grossAmount()).isEqualByComparingTo("225000.00");
+        assertThat(single(result, RENT).grossAmount()).isEqualByComparingTo("75000.00");
+        assertThat(result.totalGross()).isEqualByComparingTo("1500000.00");
+
+        assertThat(result.salaries()).hasSize(1);
+        assertThat(salary(result, BARBER_1).grossAmount()).isEqualByComparingTo("150000.00");
+        assertThat(salary(result, BARBER_1).advances()).isEqualByComparingTo("20000.00");
+        assertThat(salary(result, BARBER_1).netAmount()).isEqualByComparingTo("130000.00");
+        assertThat(result.totalSalaries()).isEqualByComparingTo("150000.00");
+    }
+
+    @Test
+    void whenEveryoneIsSalariedThereIsOneSalariesShareAndNoCommissions() {
+        Result result = SplitCalculator.calculate(revenue(BARBER_1, "100000.00", BARBER_2, "300000.00"),
+                DEFAULT_RULES, Map.of(BARBER_1, bd("50000.00"), BARBER_2, bd("70000.00")), Advances.none());
+
+        assertThat(result.lines()).extracting(Line::destination)
+                .containsExactly(SALARIES, PARTNER, PARTNER, EXPENSES, RENT);
+        assertThat(single(result, SALARIES).grossAmount()).isEqualByComparingTo("160000.00");
+        assertThat(result.totalSalaries()).isEqualByComparingTo("120000.00");
+        assertThat(result.totalGross()).isEqualByComparingTo("400000.00");
+    }
+
+    @Test
+    void salaryIsDueEvenWithoutVisitsAndAnAdvanceCanExceedIt() {
+        Result result = SplitCalculator.calculate(Map.of(), DEFAULT_RULES, Map.of(BARBER_1, bd("50000.00")),
+                new Advances(Map.of(), Map.of(BARBER_1, bd("60000.00"))));
+
+        assertThat(single(result, SALARIES).grossAmount()).isEqualByComparingTo("0.00");
+        assertThat(salary(result, BARBER_1).grossAmount()).isEqualByComparingTo("50000.00");
+        assertThat(salary(result, BARBER_1).netAmount()).isEqualByComparingTo("-10000.00");
+        // O adiantamento é descontado só no salário: não aparece também uma linha de comissão
+        assertThat(result.lines()).noneMatch(l -> l.professionalId() != null);
+        assertThat(result.totalGross()).isEqualByComparingTo("0.00");
+    }
+
+    @Test
+    void salaryDoesNotChangeTheOwnRateDifferencePaidByThePartners() {
+        // O barbeiro 1 tem 50% (mais 50 000,00 pagos pelos sócios); o barbeiro 2 tem salário
+        Result result = SplitCalculator.calculate(
+                revenue(BARBER_1, "500000.00", BARBER_2, "600000.00", BARBER_3, "400000.00"),
+                withOwnRate(BARBER_1, "50.00"), Map.of(BARBER_2, bd("100000.00")), Advances.none());
+
+        assertThat(professional(result, BARBER_1).grossAmount()).isEqualByComparingTo("250000.00");
+        assertThat(single(result, SALARIES).grossAmount()).isEqualByComparingTo("240000.00");
+        assertThat(partner(result, PARTNER_A).grossAmount()).isEqualByComparingTo("275000.00");
+        assertThat(result.totalGross()).isEqualByComparingTo("1500000.00");
+    }
+
+    @Test
+    void manyRandomRevenuesWithSalariesAlwaysAddUpToRevenue() {
+        java.util.Random random = new java.util.Random(11);
+        for (int run = 0; run < 500; run++) {
+            Map<UUID, BigDecimal> revenue = new LinkedHashMap<>();
+            Map<UUID, BigDecimal> salaries = new LinkedHashMap<>();
+            int count = 1 + random.nextInt(6);
+            for (int i = 0; i < count; i++) {
+                UUID id = UUID.randomUUID();
+                revenue.put(id, BigDecimal.valueOf(random.nextInt(10_000_000), 2));
+                if (random.nextBoolean()) {
+                    salaries.put(id, BigDecimal.valueOf(1 + random.nextInt(10_000_000), 2));
+                }
+            }
+            Result result = SplitCalculator.calculate(revenue, DEFAULT_RULES, salaries, Advances.none());
+            assertThat(result.totalGross()).isEqualByComparingTo(result.revenue());
+            assertThat(result.salaries()).hasSize(salaries.size());
+        }
     }
 }

@@ -25,7 +25,8 @@ import java.util.UUID;
 public class EnvelopeService {
 
     private static final LocalDate EPOCH = LocalDate.of(1900, 1, 1);
-    private static final Map<Envelope, String> LABELS = Map.of(Envelope.EXPENSES, "das despesas", Envelope.RENT, "da renda");
+    private static final Map<Envelope, String> LABELS = Map.of(Envelope.EXPENSES, "das despesas", Envelope.RENT, "da renda",
+            Envelope.SALARIES, "dos salários");
 
     private final EnvelopeMovementRepository movements;
     private final Clock clock;
@@ -48,17 +49,30 @@ public class EnvelopeService {
 
     /**
      * Substitui os movimentos de um fecho (recalcular nunca duplica): apaga os anteriores desse fecho
-     * e grava uma entrada por envelope com o valor indicado.
+     * e grava uma entrada por envelope com o valor indicado e a saída dos salários do mês.
      */
     @Transactional
-    public void replaceClosingMovements(UUID closingId, LocalDate date, Map<Envelope, BigDecimal> amounts) {
+    public void replaceClosingMovements(UUID closingId, LocalDate date, Map<Envelope, BigDecimal> amounts,
+                                        BigDecimal salaries) {
         movements.deleteAll(movements.findAllByReferenceTypeAndReferenceId(ReferenceType.CLOSING, closingId));
+        movements.deleteAll(movements.findAllByReferenceTypeAndReferenceId(ReferenceType.SALARY, closingId));
         movements.flush();
         amounts.forEach((envelope, amount) -> {
             MovementType type = amount.signum() >= 0 ? MovementType.IN : MovementType.OUT;
             movements.save(new EnvelopeMovement(envelope, type, Money.normalize(amount.abs()), date,
                     ReferenceType.CLOSING, closingId));
         });
+        if (salaries.signum() > 0) {
+            movements.save(new EnvelopeMovement(Envelope.SALARIES, MovementType.OUT, Money.normalize(salaries), date,
+                    ReferenceType.SALARY, closingId));
+        }
+    }
+
+    /** O envelope dos salários é gerido só pelo fecho do mês: recusa-o em despesas e empréstimos. */
+    static void checkNotSalaries(Envelope envelope) {
+        if (envelope == Envelope.SALARIES) {
+            throw new BusinessRuleException("O envelope dos salários só serve para pagar os salários do mês.");
+        }
     }
 
     /**
@@ -73,6 +87,7 @@ public class EnvelopeService {
     /** Regista ou actualiza a saída de uma despesa; recusa tirar mais do que o saldo do envelope. */
     @Transactional
     void recordExpense(UUID expenseId, Envelope envelope, BigDecimal amount, LocalDate date) {
+        checkNotSalaries(envelope);
         Optional<EnvelopeMovement> previous = movements.findByReferenceTypeAndReferenceId(ReferenceType.EXPENSE, expenseId);
         // Uma alteração que não aumenta a saída em nenhum mês (ex.: só a descrição) passa sempre
         if (previous.map(m -> increases(m, envelope, amount, date)).orElse(true)) {
@@ -92,6 +107,7 @@ public class EnvelopeService {
     /** Entrada no envelope com o dinheiro de um empréstimo. */
     @Transactional
     public void recordLoan(UUID loanId, Envelope envelope, BigDecimal amount, LocalDate date) {
+        checkNotSalaries(envelope);
         movements.save(new EnvelopeMovement(envelope, MovementType.IN, Money.normalize(amount), date,
                 ReferenceType.LOAN, loanId));
     }

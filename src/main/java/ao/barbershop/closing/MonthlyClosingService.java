@@ -38,6 +38,7 @@ import java.time.Instant;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +46,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Fecho mensal: calcular/recalcular (OPEN), submeter (PENDING_APPROVAL), aprovar por sócio e fechar (CLOSED)
@@ -117,9 +119,13 @@ public class MonthlyClosingService {
         SplitCalculator.Result result = compute(period);
         closing.applyCalculation(result, rulesSnapshot(period), clock.instant());
         closings.saveAndFlush(closing);
-        envelopes.replaceClosingMovements(closing.getId(), period.atEndOfMonth(), Map.of(
-                Envelope.EXPENSES, result.grossOf(SplitDestination.EXPENSES),
-                Envelope.RENT, result.grossOf(SplitDestination.RENT)));
+        Map<Envelope, BigDecimal> credits = new EnumMap<>(Envelope.class);
+        credits.put(Envelope.EXPENSES, result.grossOf(SplitDestination.EXPENSES));
+        credits.put(Envelope.RENT, result.grossOf(SplitDestination.RENT));
+        if (!result.salaries().isEmpty()) {
+            credits.put(Envelope.SALARIES, result.grossOf(SplitDestination.SALARIES));
+        }
+        envelopes.replaceClosingMovements(closing.getId(), period.atEndOfMonth(), credits, result.totalSalaries());
         audit.record(AUDIT_ENTITY, closing.getId(), AuditAction.CALCULATE, null, snapshot(closing));
         return toView(closing);
     }
@@ -223,7 +229,7 @@ public class MonthlyClosingService {
 
         // Agrupa por pessoa: um sócio que também é profissional (mesmo utilizador) fica com as duas linhas
         Map<String, List<LineView>> byPerson = new LinkedHashMap<>();
-        for (LineView line : view.lines()) {
+        for (LineView line : Stream.concat(view.lines().stream(), view.salaries().stream()).toList()) {
             String key;
             if (line.partnerId() != null) {
                 if (onlyCurrentUser && !ownPartner.map(line.partnerId()::equals).orElse(false)) {
@@ -263,41 +269,51 @@ public class MonthlyClosingService {
         Map<String, Map<UUID, BigDecimal>> advanceTotals = advances.totals(period);
         return SplitCalculator.calculate(
                 visits.revenueByProfessional(period),
-                rules.stream().map(r -> new SplitCalculator.Rule(r.getDestination(), r.getPartnerId(),
+                rules.stream().filter(r -> r.getDestination() != SplitDestination.SALARIES)
+                        .map(r -> new SplitCalculator.Rule(r.getDestination(), r.getPartnerId(),
                                 r.getProfessionalId(), r.getPercentage()))
                         .toList(),
+                rules.stream().filter(r -> r.getDestination() == SplitDestination.SALARIES)
+                        .collect(Collectors.toMap(SplitRule::getProfessionalId, SplitRule::getAmount)),
                 new SplitCalculator.Advances(advanceTotals.get("partner"), advanceTotals.get("professional")));
     }
 
     private ClosingView preview(YearMonth period) {
         SplitCalculator.Result result = compute(period);
-        List<LineView> lines = result.lines().stream()
-                .map(l -> lineView(null, l.destination(), l.partnerId(), l.professionalId(), l.baseAmount(),
-                        l.percentage(), l.grossAmount(), l.advances(), l.netAmount(), null))
-                .sorted(LINE_ORDER).toList();
+        List<LineView> lines = previewLines(result.lines());
+        List<LineView> salaries = previewLines(result.salaries());
         List<PartnerRef> pending = partners.listActive().stream()
                 .map(p -> new PartnerRef(p.id(), p.name())).toList();
         List<EnvelopeBalance> balances = envelopeBalancesWithPreview(period, result);
-        return new ClosingView(null, period, null, true, result.revenue(), null, null, null, lines, List.of(),
-                pending, balances, alerts(lines, balances));
+        return new ClosingView(null, period, null, true, result.revenue(), null, null, null, lines, salaries,
+                List.of(), pending, balances, alerts(lines, salaries, balances, false));
     }
 
-    /** Na pré-visualização os créditos do fecho ainda não existem: somam-se aos saldos para mostrar o resultado. */
+    private List<LineView> previewLines(List<SplitCalculator.Line> lines) {
+        return lines.stream()
+                .map(l -> lineView(null, l.destination(), l.partnerId(), l.professionalId(), l.baseAmount(),
+                        l.percentage(), l.grossAmount(), l.advances(), l.netAmount(), null))
+                .sorted(LINE_ORDER).toList();
+    }
+
+    /** Na pré-visualização os movimentos do fecho ainda não existem: somam-se aos saldos para mostrar o resultado. */
     private List<EnvelopeBalance> envelopeBalancesWithPreview(YearMonth period, SplitCalculator.Result result) {
         return envelopes.balances(period).stream().map(b -> {
-            BigDecimal credit = result.grossOf(b.envelope() == Envelope.RENT ? SplitDestination.RENT : SplitDestination.EXPENSES);
-            BigDecimal balance = b.balance().add(credit);
-            return new EnvelopeBalance(b.envelope(), period, b.openingBalance(), b.ins().add(credit), b.outs(),
-                    balance, balance.signum() < 0);
+            BigDecimal credit = result.grossOf(switch (b.envelope()) {
+                case EXPENSES -> SplitDestination.EXPENSES;
+                case RENT -> SplitDestination.RENT;
+                case SALARIES -> SplitDestination.SALARIES;
+            });
+            BigDecimal debit = b.envelope() == Envelope.SALARIES ? result.totalSalaries() : Money.ZERO;
+            BigDecimal balance = b.balance().add(credit).subtract(debit);
+            return new EnvelopeBalance(b.envelope(), period, b.openingBalance(), b.ins().add(credit),
+                    b.outs().add(debit), balance, balance.signum() < 0);
         }).toList();
     }
 
     private ClosingView toView(MonthlyClosing closing) {
-        List<LineView> lines = closing.getLines().stream()
-                .map(l -> lineView(l.getId(), l.getDestination(), l.getPartnerId(), l.getProfessionalId(),
-                        l.getBaseAmount(), l.getPercentage(), l.getGrossAmount(), l.getAdvances(), l.getNetAmount(),
-                        l.getPaidAt()))
-                .sorted(LINE_ORDER).toList();
+        List<LineView> lines = savedLines(closing, false);
+        List<LineView> salaries = savedLines(closing, true);
         List<ApprovalView> approvals = closing.getApprovals().stream()
                 .map(a -> new ApprovalView(a.getPartnerId(), partners.get(a.getPartnerId()).name(), a.getApprovedAt()))
                 .toList();
@@ -306,8 +322,16 @@ public class MonthlyClosingService {
                 .map(p -> new PartnerRef(p.id(), p.name())).toList();
         List<EnvelopeBalance> balances = envelopes.balances(closing.getPeriod());
         return new ClosingView(closing.getId(), closing.getPeriod(), closing.getStatus(), false, closing.getRevenue(),
-                closing.getCalculatedAt(), closing.getSubmittedAt(), closing.getClosedAt(), lines, approvals, pending,
-                balances, alerts(lines, balances));
+                closing.getCalculatedAt(), closing.getSubmittedAt(), closing.getClosedAt(), lines, salaries, approvals,
+                pending, balances, alerts(lines, salaries, balances, closing.getStatus() == ClosingStatus.CLOSED));
+    }
+
+    private List<LineView> savedLines(MonthlyClosing closing, boolean salaries) {
+        return closing.getLines().stream().filter(l -> l.isSalary() == salaries)
+                .map(l -> lineView(l.getId(), l.getDestination(), l.getPartnerId(), l.getProfessionalId(),
+                        l.getBaseAmount(), l.getPercentage(), l.getGrossAmount(), l.getAdvances(), l.getNetAmount(),
+                        l.getPaidAt()))
+                .sorted(LINE_ORDER).toList();
     }
 
     private static final Comparator<LineView> LINE_ORDER = Comparator
@@ -321,6 +345,7 @@ public class MonthlyClosingService {
         String name = switch (destination) {
             case PARTNER -> partners.get(partnerId).name();
             case PROFESSIONALS -> professionals.get(professionalId).name();
+            case SALARIES -> professionalId == null ? "Envelope dos salários" : professionals.get(professionalId).name();
             case EXPENSES -> "Envelope de despesas";
             case RENT -> "Envelope da renda";
         };
@@ -328,11 +353,16 @@ public class MonthlyClosingService {
                 paidAt);
     }
 
-    private static List<String> alerts(List<LineView> lines, List<EnvelopeBalance> balances) {
+    private List<String> alerts(List<LineView> lines, List<LineView> salaries, List<EnvelopeBalance> balances,
+                                boolean closed) {
         List<String> alerts = new ArrayList<>();
         for (EnvelopeBalance balance : balances) {
             if (balance.negative()) {
-                String name = balance.envelope() == Envelope.RENT ? "da renda" : "de despesas";
+                String name = switch (balance.envelope()) {
+                    case EXPENSES -> "de despesas";
+                    case RENT -> "da renda";
+                    case SALARIES -> "dos salários";
+                };
                 alerts.add("O envelope " + name + " fica com saldo negativo: " + Money.format(balance.balance()) + ".");
             }
         }
@@ -340,6 +370,16 @@ public class MonthlyClosingService {
             if (line.netAmount().signum() < 0) {
                 alerts.add(line.name() + ": os adiantamentos excedem a parte do mês; fica a dever "
                         + Money.format(line.netAmount().negate()) + ".");
+            }
+        }
+        for (LineView salary : salaries) {
+            if (salary.netAmount().signum() < 0) {
+                alerts.add(salary.name() + ": os adiantamentos excedem o salário do mês; fica a dever "
+                        + Money.format(salary.netAmount().negate()) + ".");
+            }
+            // O salário vem das regras de divisão: desactivar o profissional não o retira
+            if (!closed && !professionals.get(salary.professionalId()).active()) {
+                alerts.add(salary.name() + " está inactivo mas continua com salário nas regras de divisão.");
             }
         }
         return alerts;
@@ -359,7 +399,11 @@ public class MonthlyClosingService {
                 rule.put("professionalId", r.professionalId());
                 rule.put("professionalName", r.professionalName());
             }
-            rule.put("percentage", r.percentage());
+            if (r.destination() == SplitDestination.SALARIES) {
+                rule.put("amount", r.amount());
+            } else {
+                rule.put("percentage", r.percentage());
+            }
             return rule;
         }).toList());
         try {

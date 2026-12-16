@@ -84,6 +84,11 @@ public class ClosingLine {
                 && advances.compareTo(line.advances()) == 0;
     }
 
+    /** Salário de um profissional: pago pelo envelope dos salários, fora da divisão da receita. */
+    public boolean isSalary() {
+        return destination == SplitDestination.SALARIES && professionalId != null;
+    }
+
     public UUID getId() { return id; }
     public SplitDestination getDestination() { return destination; }
     public UUID getPartnerId() { return partnerId; }

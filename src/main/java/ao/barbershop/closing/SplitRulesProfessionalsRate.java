@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 import java.time.YearMonth;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -33,7 +34,14 @@ class SplitRulesProfessionalsRate implements ProfessionalsRateProvider {
     @Override
     public Map<UUID, BigDecimal> ownRates(YearMonth period) {
         return rules.rulesInForce(period.atDay(1)).stream()
-                .filter(r -> r.getProfessionalId() != null)
+                .filter(r -> r.getDestination() == SplitDestination.PROFESSIONALS && r.getProfessionalId() != null)
                 .collect(Collectors.toMap(SplitRule::getProfessionalId, SplitRule::getPercentage));
+    }
+
+    @Override
+    public Set<UUID> salaried(YearMonth period) {
+        return rules.rulesInForce(period.atDay(1)).stream()
+                .filter(r -> r.getDestination() == SplitDestination.SALARIES)
+                .map(SplitRule::getProfessionalId).collect(Collectors.toSet());
     }
 }
