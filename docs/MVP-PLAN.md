@@ -163,7 +163,7 @@ share next to the partners.
       share (`CLOSING`) and debited with the month's salaries (`SALARY`); alerts for a negative envelope, advances
       above the salary and an inactive professional who still has a salary.
 - [x] Visit summary: `salaried` on each row (no estimated commission).
-- [ ] Web app (in `barbershop-saas`): salary on the split rules screen, salaries on the closing and the new envelope.
+- [x] Web app (in `barbershop-saas`): salary on the split rules screen, salaries on the closing and the new envelope.
       Publish it before the first salary is recorded.
 
 **Acceptance:** `SplitCalculatorTest`, `SplitRulesIT`, `ClosingIT`, `CashReportIT` (cash = envelopes + owed).
