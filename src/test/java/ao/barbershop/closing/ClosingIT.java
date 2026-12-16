@@ -341,4 +341,141 @@ class ClosingIT extends ApiTest {
                 .andExpect(jsonPath("$.lines[*].partnerId", not(hasItem("a1000000-0000-0000-0000-000000000001"))));
         getJson("/api/v1/closings", managerB()).andExpect(jsonPath("$[*].id", not(hasItem(closingOfA))));
     }
+
+    private void rulesWithSalary(String validFrom, String professionalId, String amount) throws Exception {
+        postJson("/api/v1/split-rules", f.manager(), """
+                {"validFrom":"%s","rules":[
+                  {"destination":"PROFESSIONALS","percentage":"40"},
+                  {"destination":"SALARIES","professionalId":"%s","amount":"%s"},
+                  {"destination":"PARTNER","partnerId":"%s","percentage":"20"},
+                  {"destination":"PARTNER","partnerId":"%s","percentage":"20"},
+                  {"destination":"EXPENSES","percentage":"15"},
+                  {"destination":"RENT","percentage":"5"}]}"""
+                .formatted(validFrom, professionalId, amount, f.partner1Id(), f.partner2Id()))
+                .andExpect(status().isCreated());
+    }
+
+    private int countSalaryMovements(String closingId) {
+        return jdbc.queryForObject("select count(*) from envelope_movement where reference_type = 'SALARY' and reference_id = ?::uuid",
+                Integer.class, closingId);
+    }
+
+    @Test
+    void salariedProfessionalIsPaidFromTheSalariesEnvelope() throws Exception {
+        rulesWithSalary("2026-01-01", f.professional1Id(), "150000");
+        // Pré-visualização: o salário é devido mesmo sem atendimentos
+        getJson("/api/v1/closings/2026-09", f.manager())
+                .andExpect(jsonPath("$.provisional").value(true))
+                .andExpect(jsonPath("$.salaries[0].grossAmount").value("150000.00"))
+                .andExpect(jsonPath("$.envelopes[2].envelope").value("SALARIES"))
+                .andExpect(jsonPath("$.envelopes[2].balance").value("-150000.00"));
+
+        postJson("/api/v1/advances", f.manager(), """
+                {"professionalId":"%s","amount":"20000","advanceDate":"2026-09-05"}""".formatted(f.professional1Id()))
+                .andExpect(status().isCreated());
+        visit(f.cashier(), f.professional1Id(), bigServiceId, "2026-09-10T10:00:00+01:00");
+        visit(f.cashier(), f.professional2Id(), hugeServiceId, "2026-09-20T10:00:00+01:00");
+
+        String closingId = read(postJson("/api/v1/closings/2026-09/calculate", f.manager(), "")
+                .andExpect(jsonPath("$.lines", hasSize(6)))
+                .andExpect(jsonPath("$.lines[0].destination").value("PROFESSIONALS"))
+                .andExpect(jsonPath("$.lines[0].grossAmount").value("400000.00"))
+                .andExpect(jsonPath("$.lines[1].destination").value("SALARIES"))
+                .andExpect(jsonPath("$.lines[1].name").value("Envelope dos salários"))
+                .andExpect(jsonPath("$.lines[1].professionalId").doesNotExist())
+                .andExpect(jsonPath("$.lines[1].baseAmount").value("500000.00"))
+                .andExpect(jsonPath("$.lines[1].grossAmount").value("200000.00"))
+                .andExpect(jsonPath("$.lines[2].grossAmount").value("300000.00"))
+                .andExpect(jsonPath("$.lines[4].grossAmount").value("225000.00"))
+                .andExpect(jsonPath("$.lines[5].grossAmount").value("75000.00"))
+                .andExpect(jsonPath("$.salaries", hasSize(1)))
+                .andExpect(jsonPath("$.salaries[0].name").value("Profissional Um"))
+                .andExpect(jsonPath("$.salaries[0].grossAmount").value("150000.00"))
+                .andExpect(jsonPath("$.salaries[0].advances").value("20000.00"))
+                .andExpect(jsonPath("$.salaries[0].netAmount").value("130000.00"))
+                .andExpect(jsonPath("$.alerts", hasSize(0))), "$.id");
+
+        // Recalcular não duplica linhas nem movimentos
+        postJson("/api/v1/closings/2026-09/calculate", f.manager(), "").andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("select count(*) from closing_line where closing_id = ?::uuid", Integer.class, closingId))
+                .isEqualTo(7);
+        assertThat(countClosingMovements(closingId)).isEqualTo(3);
+        assertThat(countSalaryMovements(closingId)).isEqualTo(1);
+        getJson("/api/v1/envelopes?period=2026-09", f.manager())
+                .andExpect(jsonPath("$[2].envelope").value("SALARIES"))
+                .andExpect(jsonPath("$[2].ins").value("200000.00"))
+                .andExpect(jsonPath("$[2].outs").value("150000.00"))
+                .andExpect(jsonPath("$[2].balance").value("50000.00"));
+
+        postJson("/api/v1/closings/2026-09/submit", f.manager(), "").andExpect(status().isOk());
+        postJson("/api/v1/closings/2026-09/approve", f.partner1(), "").andExpect(status().isOk());
+        postJson("/api/v1/closings/2026-09/approve", f.partner2(), "").andExpect(jsonPath("$.status").value("CLOSED"));
+        assertThat(jdbc.queryForObject("select rules_snapshot::text from monthly_closing where id = ?::uuid",
+                String.class, closingId)).contains("SALARIES").contains("150000.00");
+
+        String salaryLine = read(getJson("/api/v1/closings/2026-09", f.manager()), "$.salaries[0].id");
+        postJson("/api/v1/closings/2026-09/lines/" + salaryLine + "/pay", f.manager(), "")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.salaries[0].paidAt").exists());
+
+        // O profissional só vê o seu salário, não a parte dos salários nem as outras pessoas
+        getJson("/api/v1/closings/2026-09/statement", f.partner1()).andExpect(jsonPath("$.people", hasSize(4)));
+        getJson("/api/v1/closings/2026-09/my-statement", f.professionalUser())
+                .andExpect(jsonPath("$.people", hasSize(1)))
+                .andExpect(jsonPath("$.people[0].lines", hasSize(1)))
+                .andExpect(jsonPath("$.people[0].lines[0].destination").value("SALARIES"))
+                .andExpect(jsonPath("$.people[0].gross").value("150000.00"))
+                .andExpect(jsonPath("$.people[0].net").value("130000.00"));
+
+        // Outubro: a sobra de 50 000,00 transita e não chega: 50 000 + 1 200 - 150 000
+        visit(f.cashier(), f.professional1Id(), f.haircutId(), "2026-10-10T10:00:00+01:00");
+        getJson("/api/v1/closings/2026-10", f.manager())
+                .andExpect(jsonPath("$.envelopes[2].openingBalance").value("50000.00"))
+                .andExpect(jsonPath("$.envelopes[2].balance").value("-98800.00"))
+                .andExpect(jsonPath("$.alerts", hasItem(containsString("envelope dos salários fica com saldo negativo"))));
+
+        // Outro tenant não vê estes salários
+        getJson("/api/v1/closings/2026-09", managerB())
+                .andExpect(jsonPath("$.salaries", hasSize(0)))
+                .andExpect(jsonPath("$.envelopes[2].balance").value("0.00"));
+    }
+
+    @Test
+    void salaryStartsWithItsRuleSetAndCanBeRemoved() throws Exception {
+        rulesWithSalary("2026-07-01", f.professional2Id(), "1000");
+        visit(f.cashier(), f.professional2Id(), f.haircutId(), "2026-06-10T10:00:00+01:00");
+        visit(f.cashier(), f.professional2Id(), f.haircutId(), "2026-07-10T10:00:00+01:00");
+
+        // Junho ainda é comissão; Julho já é salário
+        getJson("/api/v1/closings/2026-06", f.manager())
+                .andExpect(jsonPath("$.lines[0].destination").value("PROFESSIONALS"))
+                .andExpect(jsonPath("$.lines[0].grossAmount").value("1200.00"))
+                .andExpect(jsonPath("$.salaries", hasSize(0)));
+        String july = read(getJson("/api/v1/closings/2026-07", f.manager())
+                .andExpect(jsonPath("$.lines[0].destination").value("SALARIES"))
+                .andExpect(jsonPath("$.lines[0].grossAmount").value("1200.00"))
+                .andExpect(jsonPath("$.salaries[0].grossAmount").value("1000.00")), "$.id");
+
+        // Desactivar o profissional não retira o salário: fica um alerta. Adiantamento acima do salário: outro
+        postJson("/api/v1/advances", f.manager(), """
+                {"professionalId":"%s","amount":"1500","advanceDate":"2026-07-12"}""".formatted(f.professional2Id()))
+                .andExpect(status().isCreated());
+        putJson("/api/v1/professionals/" + f.professional2Id(), f.manager(),
+                "{\"name\":\"Profissional Dois\",\"active\":false}").andExpect(status().isOk());
+        postJson("/api/v1/closings/2026-07/calculate", f.manager(), "")
+                .andExpect(jsonPath("$.salaries[0].netAmount").value("-500.00"))
+                .andExpect(jsonPath("$.alerts", hasItem(containsString("excedem o salário do mês; fica a dever 500,00 Kz"))))
+                .andExpect(jsonPath("$.alerts", hasItem(
+                        "Profissional Dois está inactivo mas continua com salário nas regras de divisão.")));
+
+        // Regras novas na mesma data, sem salário: o recálculo retira a linha e os movimentos
+        postJson("/api/v1/split-rules", f.manager(), """
+                {"validFrom":"2026-07-01","rules":[{"destination":"PROFESSIONALS","percentage":"40"},
+                  {"destination":"EXPENSES","percentage":"60"}]}""").andExpect(status().isCreated());
+        postJson("/api/v1/closings/2026-07/calculate", f.manager(), "")
+                .andExpect(jsonPath("$.salaries", hasSize(0)))
+                .andExpect(jsonPath("$.envelopes[2].balance").value("0.00"));
+        assertThat(countSalaryMovements(july)).isZero();
+        assertThat(countClosingMovements(july)).isEqualTo(2);
+    }
 }

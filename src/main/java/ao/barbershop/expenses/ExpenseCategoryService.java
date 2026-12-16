@@ -31,6 +31,7 @@ public class ExpenseCategoryService {
 
     @Transactional
     public ExpenseCategory create(String name, CategoryType type, Envelope defaultEnvelope) {
+        EnvelopeService.checkNotSalaries(defaultEnvelope);
         if (categories.existsByNameIgnoreCase(name.trim())) {
             throw new ConflictException("Já existe uma categoria com este nome.");
         }
@@ -39,6 +40,7 @@ public class ExpenseCategoryService {
 
     @Transactional
     public ExpenseCategory update(UUID id, String name, CategoryType type, Envelope defaultEnvelope) {
+        EnvelopeService.checkNotSalaries(defaultEnvelope);
         ExpenseCategory category = get(id);
         if (!category.getName().equalsIgnoreCase(name.trim()) && categories.existsByNameIgnoreCase(name.trim())) {
             throw new ConflictException("Já existe uma categoria com este nome.");

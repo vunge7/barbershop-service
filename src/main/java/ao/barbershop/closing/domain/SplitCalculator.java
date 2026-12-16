@@ -23,6 +23,9 @@ import java.util.UUID;
  *   <li>Só a percentagem base entra nos 100%. O que os profissionais com percentagem própria recebem a mais (ou a
  *       menos) face à base sai (ou volta) para os sócios, na proporção das suas percentagens: a base dos sócios
  *       passa a ser a receita menos essa diferença a dividir pelo peso dos sócios. Sem sócios, vai para EXPENSES.</li>
+ *   <li>SALARIES: os profissionais com salário mensal não recebem comissão. A percentagem base sobre o que eles
+ *       facturaram forma uma única parte, que alimenta o envelope dos salários. O salário de cada um vem à parte
+ *       ({@link Result#salaries()}): é pago por esse envelope e não entra na soma da receita.</li>
  *   <li>Arredondamento HALF_EVEN a 2 casas em cada linha; a diferença vai para EXPENSES, de modo que
  *       a soma das linhas é sempre igual à receita.</li>
  *   <li>Adiantamentos são descontados na linha da própria pessoa (como sócio ou como profissional).
@@ -40,6 +43,9 @@ public final class SplitCalculator {
             Objects.requireNonNull(percentage);
             if ((destination == SplitDestination.PARTNER) != (partnerId != null)) {
                 throw new IllegalArgumentException("partnerId é obrigatório só para PARTNER");
+            }
+            if (destination == SplitDestination.SALARIES) {
+                throw new IllegalArgumentException("SALARIES não tem percentagem: indique os salários à parte");
             }
             if (professionalId != null && destination != SplitDestination.PROFESSIONALS) {
                 throw new IllegalArgumentException("professionalId só é permitido em PROFESSIONALS");
@@ -67,7 +73,11 @@ public final class SplitCalculator {
                        BigDecimal percentage, BigDecimal grossAmount, BigDecimal advances, BigDecimal netAmount) {
     }
 
-    public record Result(BigDecimal revenue, List<Line> lines) {
+    /**
+     * @param lines    divisão da receita: a soma dos valores brutos é sempre igual à receita
+     * @param salaries uma linha por profissional assalariado (bruto = salário do mês), fora da divisão
+     */
+    public record Result(BigDecimal revenue, List<Line> lines, List<Line> salaries) {
 
         public BigDecimal totalGross() {
             return lines.stream().map(Line::grossAmount).reduce(Money.ZERO, BigDecimal::add);
@@ -77,9 +87,19 @@ public final class SplitCalculator {
             return lines.stream().filter(l -> l.destination() == destination).map(Line::grossAmount)
                     .reduce(Money.ZERO, BigDecimal::add);
         }
+
+        public BigDecimal totalSalaries() {
+            return salaries.stream().map(Line::grossAmount).reduce(Money.ZERO, BigDecimal::add);
+        }
     }
 
     public static Result calculate(Map<UUID, BigDecimal> revenueByProfessional, List<Rule> rules, Advances advances) {
+        return calculate(revenueByProfessional, rules, Map.of(), advances);
+    }
+
+    /** @param monthlySalaries salário mensal de cada profissional assalariado */
+    public static Result calculate(Map<UUID, BigDecimal> revenueByProfessional, List<Rule> rules,
+                                   Map<UUID, BigDecimal> monthlySalaries, Advances advances) {
         BigDecimal total = Money.ZERO.setScale(Money.SCALE);
         for (BigDecimal amount : revenueByProfessional.values()) {
             if (amount.signum() < 0) {
@@ -108,8 +128,13 @@ public final class SplitCalculator {
                         .thenComparing(Map.Entry.comparingByKey()))
                 .forEach(e -> professionals.add(e.getKey()));
         advances.byProfessional().keySet().stream().sorted().forEach(professionals::add);
+        BigDecimal salariedRevenue = Money.ZERO;
         for (UUID professionalId : professionals) {
             BigDecimal base = Money.normalize(revenueByProfessional.getOrDefault(professionalId, Money.ZERO));
+            if (monthlySalaries.containsKey(professionalId)) {
+                salariedRevenue = salariedRevenue.add(base);
+                continue;
+            }
             BigDecimal rate = ownRates.getOrDefault(professionalId, baseRate);
             if (base.signum() == 0 && !advances.byProfessional().containsKey(professionalId)) {
                 continue;
@@ -120,7 +145,16 @@ public final class SplitCalculator {
             ownDifference = ownDifference.add(line.grossAmount().subtract(Money.percentage(base, baseRate)));
         }
 
-        // 2. Sócios: percentagem sobre a receita total, menos a diferença paga aos profissionais com percentagem
+        // 2. Salários: uma só parte, com a percentagem base sobre o que os assalariados facturaram
+        if (!monthlySalaries.isEmpty()) {
+            lines.add(line(SplitDestination.SALARIES, null, null, salariedRevenue, baseRate, null));
+        }
+        List<Line> salaries = monthlySalaries.entrySet().stream().sorted(Map.Entry.comparingByKey())
+                .map(e -> line(SplitDestination.SALARIES, null, e.getKey(), Money.normalize(e.getValue()),
+                        Money.HUNDRED, advances.byProfessional().get(e.getKey())))
+                .toList();
+
+        // 3. Sócios: percentagem sobre a receita total, menos a diferença paga aos profissionais com percentagem
         // própria (os cêntimos de arredondamento vão para EXPENSES)
         BigDecimal partnersRate = shared.stream().filter(r -> r.destination() == SplitDestination.PARTNER)
                 .map(Rule::percentage).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -138,11 +172,11 @@ public final class SplitCalculator {
                 .forEach(p -> lines.add(line(SplitDestination.PARTNER, p, null, partnersBase, Money.ZERO,
                         advances.byPartner().get(p))));
 
-        // 3. Renda
+        // 4. Renda
         shared.stream().filter(r -> r.destination() == SplitDestination.RENT).findFirst()
                 .ifPresent(r -> lines.add(line(SplitDestination.RENT, null, null, revenue, r.percentage(), null)));
 
-        // 4. Despesas, com a diferença de arredondamento
+        // 5. Despesas, com a diferença de arredondamento
         BigDecimal expensesRate = shared.stream().filter(r -> r.destination() == SplitDestination.EXPENSES)
                 .map(Rule::percentage).findFirst().orElse(Money.ZERO);
         BigDecimal expensesGross = Money.percentage(revenue, expensesRate);
@@ -157,7 +191,7 @@ public final class SplitCalculator {
         }
 
         lines.sort(Comparator.comparing(Line::destination));
-        return new Result(revenue, List.copyOf(lines));
+        return new Result(revenue, List.copyOf(lines), salaries);
     }
 
     private static Line line(SplitDestination destination, UUID partnerId, UUID professionalId, BigDecimal base,

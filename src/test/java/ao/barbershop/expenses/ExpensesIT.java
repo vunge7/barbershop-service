@@ -269,4 +269,22 @@ class ExpensesIT extends ApiTest {
         deleteJson("/api/v1/expenses/" + expenseOfA, managerA()).andExpect(status().isNoContent());
         jdbc.update("delete from envelope_movement where reference_id = ?", creditOfA);
     }
+
+    @Test
+    void salariesEnvelopeCannotPayExpenses() throws Exception {
+        credit("SALARIES", "50000.00", "2026-03-31");
+        String message = "O envelope dos salários só serve para pagar os salários do mês.";
+        postJson("/api/v1/expenses", f.manager(), expense(f.productsCategoryId(), "100", "2026-03-02", "SALARIES"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.detail").value(message));
+        postJson("/api/v1/expense-categories", f.manager(),
+                "{\"name\":\"Subsídios\",\"type\":\"FIXED\",\"defaultEnvelope\":\"SALARIES\"}")
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.detail").value(message));
+        postJson("/api/v1/recurring-expenses", f.manager(), """
+                {"categoryId":"%s","description":"Salários","amount":"100","dayOfMonth":1,"envelope":"SALARIES"}"""
+                .formatted(f.productsCategoryId()))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.detail").value(message));
+    }
 }

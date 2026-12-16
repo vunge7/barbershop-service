@@ -27,6 +27,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Conjuntos de regras de divisão com vigência. Cada conjunto tem de somar exactamente 100,00%.
@@ -38,12 +39,16 @@ public class SplitRuleService {
 
     public static final String AUDIT_ENTITY = "SplitRule";
 
-    /** Com professionalId (só em PROFESSIONALS): percentagem própria do profissional, fora da soma dos 100%. */
-    public record RuleInput(SplitDestination destination, UUID partnerId, UUID professionalId, BigDecimal percentage) {
+    /**
+     * Fora da soma dos 100% ficam a percentagem própria de um profissional (PROFESSIONALS com professionalId) e o
+     * salário mensal (SALARIES, com professionalId e amount em vez de percentage).
+     */
+    public record RuleInput(SplitDestination destination, UUID partnerId, UUID professionalId, BigDecimal percentage,
+                            BigDecimal amount) {
     }
 
     public record RuleView(UUID id, SplitDestination destination, UUID partnerId, String partnerName,
-                           UUID professionalId, String professionalName, BigDecimal percentage) {
+                           UUID professionalId, String professionalName, BigDecimal percentage, BigDecimal amount) {
     }
 
     public record RuleSet(LocalDate validFrom, LocalDate validTo, List<RuleView> rules) {
@@ -114,7 +119,8 @@ public class SplitRuleService {
         List<SplitRule> created = new ArrayList<>();
         for (RuleInput input : inputs) {
             SplitRule rule = rules.save(new SplitRule(input.destination(), input.partnerId(), input.professionalId(),
-                    Money.normalize(input.percentage()), validFrom));
+                    input.percentage() == null ? null : Money.normalize(input.percentage()),
+                    input.amount() == null ? null : Money.normalize(input.amount()), validFrom));
             audit.record(AUDIT_ENTITY, rule.getId(), AuditAction.CREATE, null, toView(rule));
             created.add(rule);
         }
@@ -128,11 +134,10 @@ public class SplitRuleService {
         Set<String> seen = new HashSet<>();
         BigDecimal total = BigDecimal.ZERO;
         for (RuleInput input : inputs) {
-            if (input.percentage() == null || input.percentage().signum() <= 0) {
-                throw new BusinessRuleException("Cada percentagem tem de ser maior que zero.");
-            }
-            if (input.percentage().stripTrailingZeros().scale() > 2) {
-                throw new BusinessRuleException("As percentagens só podem ter duas casas decimais.");
+            if (input.destination() == SplitDestination.SALARIES) {
+                validateSalary(input);
+            } else {
+                validatePercentage(input);
             }
             if (input.destination() == SplitDestination.PARTNER) {
                 if (input.partnerId() == null) {
@@ -146,7 +151,8 @@ public class SplitRuleService {
                 throw new BusinessRuleException("Só as regras para sócio podem indicar um sócio.");
             }
             if (input.professionalId() != null) {
-                if (input.destination() != SplitDestination.PROFESSIONALS) {
+                if (input.destination() != SplitDestination.PROFESSIONALS
+                        && input.destination() != SplitDestination.SALARIES) {
                     throw new BusinessRuleException("Só as regras para profissionais podem indicar um profissional.");
                 }
                 ProfessionalSummary professional = professionals.get(input.professionalId());
@@ -158,29 +164,70 @@ public class SplitRuleService {
             if (!seen.add(key)) {
                 throw new BusinessRuleException("Há destinos repetidos no conjunto de regras.");
             }
-            // A percentagem própria de um profissional não entra nos 100%
+            // A percentagem própria e o salário de um profissional não entram nos 100%
             if (input.professionalId() == null) {
                 total = total.add(input.percentage());
             }
         }
         boolean hasBase = inputs.stream()
                 .anyMatch(i -> i.destination() == SplitDestination.PROFESSIONALS && i.professionalId() == null);
-        boolean hasOwn = inputs.stream().anyMatch(i -> i.professionalId() != null);
-        if (hasOwn && !hasBase) {
+        Set<UUID> withOwnRate = professionalsOf(inputs, SplitDestination.PROFESSIONALS);
+        Set<UUID> withSalary = professionalsOf(inputs, SplitDestination.SALARIES);
+        if (!withOwnRate.isEmpty() && !hasBase) {
             throw new BusinessRuleException(
                     "Indique a percentagem base dos profissionais antes das percentagens por profissional.");
         }
+        // A parte dos salários é a percentagem base sobre o que os assalariados facturam
+        if (!withSalary.isEmpty() && !hasBase) {
+            throw new BusinessRuleException("Indique a percentagem base dos profissionais antes dos salários.");
+        }
+        withSalary.stream().filter(withOwnRate::contains).findFirst().ifPresent(id -> {
+            throw new BusinessRuleException("O profissional " + professionals.get(id).name()
+                    + " não pode ter salário e percentagem própria ao mesmo tempo.");
+        });
         if (total.compareTo(Money.HUNDRED) != 0) {
             throw new BusinessRuleException("As percentagens somam " + format(total)
                     + "%; têm de somar exactamente 100,00%.");
         }
     }
 
-    /** Ordem de apresentação: profissionais (a base primeiro), sócios, despesas, renda. */
+    private static void validatePercentage(RuleInput input) {
+        if (input.percentage() == null || input.percentage().signum() <= 0) {
+            throw new BusinessRuleException("Cada percentagem tem de ser maior que zero.");
+        }
+        if (input.percentage().stripTrailingZeros().scale() > 2) {
+            throw new BusinessRuleException("As percentagens só podem ter duas casas decimais.");
+        }
+        if (input.amount() != null) {
+            throw new BusinessRuleException("Só os salários são indicados por valor; as outras regras são percentagens.");
+        }
+    }
+
+    private static void validateSalary(RuleInput input) {
+        if (input.professionalId() == null) {
+            throw new BusinessRuleException("Um salário tem de indicar o profissional.");
+        }
+        if (input.amount() == null || input.amount().signum() <= 0) {
+            throw new BusinessRuleException("O salário tem de ser maior que zero.");
+        }
+        if (input.amount().stripTrailingZeros().scale() > 2) {
+            throw new BusinessRuleException("O salário só pode ter duas casas decimais.");
+        }
+        if (input.percentage() != null) {
+            throw new BusinessRuleException("Um salário é indicado por valor, não por percentagem.");
+        }
+    }
+
+    private static Set<UUID> professionalsOf(List<RuleInput> inputs, SplitDestination destination) {
+        return inputs.stream().filter(i -> i.destination() == destination && i.professionalId() != null)
+                .map(RuleInput::professionalId).collect(Collectors.toSet());
+    }
+
+    /** Ordem de apresentação: profissionais (a base primeiro), salários, sócios, despesas, renda. */
     private static final Comparator<RuleView> ORDER = Comparator
             .comparing(RuleView::destination)
             .thenComparing(r -> r.professionalId() != null)
-            .thenComparing(RuleView::percentage, Comparator.reverseOrder())
+            .thenComparing(RuleView::percentage, Comparator.nullsLast(Comparator.reverseOrder()))
             .thenComparing(r -> r.professionalName() == null ? "" : r.professionalName());
 
     private RuleSet toSet(List<SplitRule> set) {
@@ -194,7 +241,7 @@ public class SplitRuleService {
         String professionalName = rule.getProfessionalId() == null ? null
                 : professionals.get(rule.getProfessionalId()).name();
         return new RuleView(rule.getId(), rule.getDestination(), rule.getPartnerId(), partnerName,
-                rule.getProfessionalId(), professionalName, rule.getPercentage());
+                rule.getProfessionalId(), professionalName, rule.getPercentage(), rule.getAmount());
     }
 
     private static String format(BigDecimal value) {

@@ -203,6 +203,7 @@ public class VisitService {
     public VisitSummary summary(YearMonth period) {
         BigDecimal rate = professionalsRate(period);
         Map<UUID, BigDecimal> ownRates = rateProviders.stream().findFirst().map(p -> p.ownRates(period)).orElse(Map.of());
+        Set<UUID> salaried = rateProviders.stream().findFirst().map(p -> p.salaried(period)).orElse(Set.of());
         Map<UUID, ProfessionalSummary> names = professionals.mapById();
         Optional<UUID> own = ownProfessionalFilter();
         List<VisitSummary.Row> rows = new ArrayList<>();
@@ -213,9 +214,10 @@ public class VisitService {
             }
             BigDecimal total = Money.normalize((BigDecimal) row[1]);
             ProfessionalSummary professional = names.get(professionalId);
-            BigDecimal professionalRate = ownRates.getOrDefault(professionalId, rate);
+            boolean hasSalary = salaried.contains(professionalId);
+            BigDecimal professionalRate = hasSalary ? Money.ZERO : ownRates.getOrDefault(professionalId, rate);
             rows.add(new VisitSummary.Row(professionalId, professional == null ? "—" : professional.name(),
-                    (Long) row[2], total, professionalRate, Money.percentage(total, professionalRate)));
+                    (Long) row[2], total, professionalRate, Money.percentage(total, professionalRate), hasSalary));
         }
         rows.sort(Comparator.comparing(VisitSummary.Row::total).reversed());
         // O profissional não vê a receita total do salão, só a sua

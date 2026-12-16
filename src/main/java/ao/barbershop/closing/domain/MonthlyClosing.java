@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /** Fecho de um mês: OPEN -> PENDING_APPROVAL -> CLOSED. */
 @Entity
@@ -82,7 +83,7 @@ public class MonthlyClosing extends TenantEntity {
     public void applyCalculation(SplitCalculator.Result result, String rulesSnapshot, Instant now) {
         ensureNotClosed();
         lines.clear();
-        result.lines().forEach(line -> lines.add(new ClosingLine(this, line)));
+        allLines(result).forEach(line -> lines.add(new ClosingLine(this, line)));
         this.revenue = result.revenue();
         this.rulesSnapshot = rulesSnapshot;
         this.calculatedAt = now;
@@ -125,11 +126,12 @@ public class MonthlyClosing extends TenantEntity {
 
     /** Verdadeiro se as linhas gravadas coincidem com um novo cálculo. */
     public boolean matches(SplitCalculator.Result result) {
-        if (result.revenue().compareTo(revenue) != 0 || result.lines().size() != lines.size()) {
+        List<SplitCalculator.Line> calculated = allLines(result);
+        if (result.revenue().compareTo(revenue) != 0 || calculated.size() != lines.size()) {
             return false;
         }
         List<ClosingLine> remaining = new ArrayList<>(lines);
-        for (SplitCalculator.Line line : result.lines()) {
+        for (SplitCalculator.Line line : calculated) {
             ClosingLine match = remaining.stream().filter(l -> l.sameAs(line)).findFirst().orElse(null);
             if (match == null) {
                 return false;
@@ -137,6 +139,11 @@ public class MonthlyClosing extends TenantEntity {
             remaining.remove(match);
         }
         return true;
+    }
+
+    /** As linhas da divisão e, a seguir, os salários por pessoa. */
+    private static List<SplitCalculator.Line> allLines(SplitCalculator.Result result) {
+        return Stream.concat(result.lines().stream(), result.salaries().stream()).toList();
     }
 
     private void ensureNotClosed() {

@@ -16,8 +16,8 @@ import java.time.YearMonth;
  * @param loans          empréstimos recebidos para reforço do caixa
  * @param loanRepayments reembolsos desses empréstimos
  * @param loansOutstanding ainda em dívida nos empréstimos (loans - loanRepayments)
- * @param envelopes    soma dos saldos dos envelopes (despesas e renda)
- * @param owedToPeople ainda por pagar a sócios e profissionais
+ * @param envelopes    soma dos saldos dos envelopes (despesas, renda e salários)
+ * @param owedToPeople ainda por pagar a sócios e profissionais (os salários do mês já saíram do envelope)
  */
 public record CashReport(YearMonth period, LocalDate asOf, BigDecimal revenue, BigDecimal expenses,
                          BigDecimal advances, BigDecimal paidToPeople, BigDecimal loans,

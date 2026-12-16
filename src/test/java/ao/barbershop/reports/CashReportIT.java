@@ -101,4 +101,39 @@ class CashReportIT extends ApiTest {
         getJson("/api/v1/reports/cash", f.cashier()).andExpect(status().isForbidden());
         getJson("/api/v1/reports/cash", f.professionalUser()).andExpect(status().isForbidden());
     }
+
+    @Test
+    void salaryLeavesTheEnvelopeAndIsOwedUntilPaid() throws Exception {
+        postJson("/api/v1/split-rules", f.manager(), """
+                {"validFrom":"2026-10-01","rules":[
+                  {"destination":"PROFESSIONALS","percentage":"40"},
+                  {"destination":"SALARIES","professionalId":"%s","amount":"150000"},
+                  {"destination":"PARTNER","partnerId":"%s","percentage":"20"},
+                  {"destination":"PARTNER","partnerId":"%s","percentage":"20"},
+                  {"destination":"EXPENSES","percentage":"15"},
+                  {"destination":"RENT","percentage":"5"}]}"""
+                .formatted(f.professional1Id(), f.partner1Id(), f.partner2Id())).andExpect(status().isCreated());
+        visit(f.cashier(), f.professional1Id(), bigServiceId, "2026-10-10T10:00:00+01:00");
+        postJson("/api/v1/advances", f.manager(), """
+                {"professionalId":"%s","amount":"20000","advanceDate":"2026-10-15"}"""
+                .formatted(f.professional1Id())).andExpect(status().isCreated());
+        postJson("/api/v1/closings/2026-10/submit", f.manager(), "").andExpect(status().isOk());
+        postJson("/api/v1/closings/2026-10/approve", f.partner1(), "").andExpect(status().isOk());
+        postJson("/api/v1/closings/2026-10/approve", f.partner2(), "").andExpect(status().isOk());
+
+        // Envelopes 75 000 + 25 000 + (200 000 - 150 000); por pagar 200 000 (sócios) + 130 000 (salário líquido)
+        getJson("/api/v1/reports/cash?period=2026-10", f.manager())
+                .andExpect(jsonPath("$.cash").value("480000.00"))
+                .andExpect(jsonPath("$.envelopes").value("150000.00"))
+                .andExpect(jsonPath("$.owedToPeople").value("330000.00"));
+
+        String salaryLine = read(getJson("/api/v1/closings/2026-10", f.manager()), "$.salaries[0].id");
+        postJson("/api/v1/closings/2026-10/lines/" + salaryLine + "/pay", f.manager(), "").andExpect(status().isOk());
+        // Mês actual (sem atendimentos): o salário de Outubro foi pago e o deste mês já conta como devido
+        getJson("/api/v1/reports/cash", f.manager())
+                .andExpect(jsonPath("$.paidToPeople").value("130000.00"))
+                .andExpect(jsonPath("$.cash").value("350000.00"))
+                .andExpect(jsonPath("$.envelopes").value("0.00"))
+                .andExpect(jsonPath("$.owedToPeople").value("350000.00"));
+    }
 }

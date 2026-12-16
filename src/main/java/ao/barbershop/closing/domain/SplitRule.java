@@ -29,12 +29,20 @@ public class SplitRule extends TenantEntity {
     @Column(name = "partner_id")
     private UUID partnerId;
 
-    /** Só em PROFESSIONALS: percentagem própria deste profissional (sem ele, é a percentagem base). */
+    /**
+     * Em PROFESSIONALS: percentagem própria deste profissional (sem ele, é a percentagem base).
+     * Em SALARIES: o profissional que recebe o salário (obrigatório).
+     */
     @Column(name = "professional_id")
     private UUID professionalId;
 
-    @Column(nullable = false, precision = 5, scale = 2)
+    /** Nula só em SALARIES. */
+    @Column(precision = 5, scale = 2)
     private BigDecimal percentage;
+
+    /** Só em SALARIES: salário mensal. */
+    @Column(precision = 14, scale = 2)
+    private BigDecimal amount;
 
     @Column(name = "valid_from", nullable = false)
     private LocalDate validFrom;
@@ -46,11 +54,12 @@ public class SplitRule extends TenantEntity {
     }
 
     public SplitRule(SplitDestination destination, UUID partnerId, UUID professionalId, BigDecimal percentage,
-                     LocalDate validFrom) {
+                     BigDecimal amount, LocalDate validFrom) {
         this.destination = destination;
         this.partnerId = partnerId;
         this.professionalId = professionalId;
         this.percentage = percentage;
+        this.amount = amount;
         this.validFrom = validFrom;
     }
 
@@ -63,6 +72,7 @@ public class SplitRule extends TenantEntity {
     public UUID getPartnerId() { return partnerId; }
     public UUID getProfessionalId() { return professionalId; }
     public BigDecimal getPercentage() { return percentage; }
+    public BigDecimal getAmount() { return amount; }
     public LocalDate getValidFrom() { return validFrom; }
     public LocalDate getValidTo() { return validTo; }
 }
