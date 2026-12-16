@@ -22,7 +22,8 @@ services:
       retries: 20
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.0
+    # Imagem oficial (26.0) com o tema de login da barbearia (infra/keycloak-themes)
+    build: ./infra/keycloak-themes
     # Importa o realm barbershop (só na primeira vez: se o realm já existir, é ignorado)
     command: start-dev --import-realm
     environment:
