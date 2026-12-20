@@ -27,7 +27,7 @@ The execution plan is in `docs/MVP-PLAN.md`. Work one phase at a time, in order.
 | Auth | Keycloak (realm `barbershop`), backend as OAuth2 Resource Server (JWT) |
 | Files | MinIO (S3 API) for expense receipts and visit payment receipts (`shared/storage`) |
 | Tests | JUnit 5, AssertJ, Testcontainers (PostgreSQL) |
-| Environment | Docker Compose (`docker-compose.yml` at the root); production on a VPS with Dokploy |
+| Environment | Docker Compose (`docker-compose.yml` at the root); production on a VPS with Dokploy, with Keycloak and MinIO as shared services in the Dokploy Infra project (`infra-keycloak`, `infra-minio`) |
 
 ## Repository layout
 
