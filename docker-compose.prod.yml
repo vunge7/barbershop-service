@@ -1,7 +1,8 @@
 # Produção numa VPS com Dokploy: o Traefik do Dokploy recebe o HTTPS (Let's Encrypt) e encaminha para os serviços.
 # Aplicação Compose no Dokploy (App Name "barbershop-vdnha9", ramo main), com o comando em Advanced → Command:
 #   compose -p barbershop-vdnha9 --env-file .env -f ./docker-compose.yml -f ./docker-compose.prod.yml up -d --build --remove-orphans
-# Nada fica publicado em portas do host: só api, auth (Keycloak) e files (MinIO) passam pelo Traefik.
+# Nada fica publicado em portas do host: só a api passa pelo Traefik nesta stack.
+# auth (Keycloak) e files (MinIO) são serviços partilhados do projecto Infra no Dokploy (infra-keycloak, infra-minio).
 # Sem domínios no separador Domains do Dokploy: as rotas são as labels abaixo.
 # Variáveis no separador Environment: API_HOST, AUTH_HOST, FILES_HOST, os URLs públicos correspondentes, APP_URL (Vercel)
 # e BACKUP_DIR=../files/backups (ver .env.example)
@@ -11,46 +12,24 @@ services:
     ports: !reset []
     restart: unless-stopped
 
+  # Keycloak e MinIO são serviços partilhados no projecto Infra do Dokploy (não pertencem a esta stack).
+  # Aqui ficam num perfil que nunca é activado, por isso esta stack não os arranca.
   keycloak:
-    ports: !reset []
-    environment:
-      # O Traefik termina o TLS e envia X-Forwarded-*
-      KC_PROXY_HEADERS: xforwarded
-      KC_HTTP_ENABLED: "true"
-      # Usado por infra/keycloak/setup-web-client.sh
-      APP_URL: ${APP_URL}
-    mem_limit: 1g
-    restart: unless-stopped
-    networks: [default, dokploy-network]
-    labels:
-      - traefik.enable=true
-      - traefik.docker.network=dokploy-network
-      - traefik.http.routers.barbershop-auth-http.rule=Host(`${AUTH_HOST}`)
-      - traefik.http.routers.barbershop-auth-http.entrypoints=web
-      - traefik.http.routers.barbershop-auth-http.middlewares=redirect-to-https@file
-      - traefik.http.routers.barbershop-auth.rule=Host(`${AUTH_HOST}`)
-      - traefik.http.routers.barbershop-auth.entrypoints=websecure
-      - traefik.http.routers.barbershop-auth.tls.certresolver=letsencrypt
-      - traefik.http.services.barbershop-auth.loadbalancer.server.port=8080
+    profiles: [embedded]
 
   minio:
-    ports: !reset []
-    restart: unless-stopped
-    networks: [default, dokploy-network]
-    labels:
-      # Só a API S3 (links pré-assinados dos recibos); a consola fica fechada
-      - traefik.enable=true
-      - traefik.docker.network=dokploy-network
-      - traefik.http.routers.barbershop-files-http.rule=Host(`${FILES_HOST}`)
-      - traefik.http.routers.barbershop-files-http.entrypoints=web
-      - traefik.http.routers.barbershop-files-http.middlewares=redirect-to-https@file
-      - traefik.http.routers.barbershop-files.rule=Host(`${FILES_HOST}`)
-      - traefik.http.routers.barbershop-files.entrypoints=websecure
-      - traefik.http.routers.barbershop-files.tls.certresolver=letsencrypt
-      - traefik.http.services.barbershop-files.loadbalancer.server.port=9000
+    profiles: [embedded]
 
   api:
     ports: !reset []
+    # Keycloak e MinIO partilhados (projecto Infra), pela rede dokploy-network
+    environment:
+      KEYCLOAK_JWK_SET_URI: http://infra-keycloak:8080/realms/barbershop/protocol/openid-connect/certs
+      KEYCLOAK_ADMIN_URL: http://infra-keycloak:8080
+      STORAGE_ENDPOINT: http://infra-minio:9000
+    depends_on: !override
+      postgres:
+        condition: service_healthy
     # A JVM usa 75% deste limite (JAVA_OPTS no Dockerfile)
     mem_limit: 1g
     networks: [default, dokploy-network]
