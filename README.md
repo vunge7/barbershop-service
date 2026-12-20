@@ -74,11 +74,25 @@ changes, add the new redirect URI to the `barbershop-web` client in Keycloak (`i
 ### Production on a VPS with Dokploy
 
 `docker-compose.prod.yml` puts the stack behind Dokploy's Traefik (HTTPS with Let's Encrypt) and publishes no
-host ports. Only `api` (`API_HOST`), `keycloak` (`AUTH_HOST`) and the MinIO S3 API (`FILES_HOST`) are routed. The web
-app on Vercel calls the API at `https://API_HOST` from its server (the browser never calls the API) and signs users in
-at `https://AUTH_HOST`; `APP_URL` is the Vercel production URL.
+host ports. This stack runs only `postgres`, `api` and `backup`; only `api` (`API_HOST`) is routed. The web app on Vercel
+calls the API at `https://API_HOST` from its server (the browser never calls the API) and signs users in at
+`https://AUTH_HOST`; `APP_URL` is the Vercel production URL.
 
-The stack is a Dokploy **Compose** app that deploys `main` from GitHub on every push. To release, merge into `main`
+Keycloak and MinIO are **shared services**, not part of this stack: they run in Dokploy's **Infra** project as two
+Compose apps with a raw compose (no repository), so other apps can use them too and a release of this API does not
+restart them. Each app gets its own Keycloak realm (here `barbershop`) and its own MinIO bucket (here `barbershop`).
+
+| Infra app | Reached by the API at (`dokploy-network`) | Public host | Environment |
+| --- | --- | --- | --- |
+| Keycloak | `http://infra-keycloak:8080` | `AUTH_HOST` | `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD`, `KEYCLOAK_PUBLIC_URL`, `AUTH_HOST` |
+| MinIO (S3 API only) | `http://infra-minio:9000` | `FILES_HOST` | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `FILES_HOST` |
+
+Their data is still in the volumes first created by this stack (`barbershop-vdnha9_kcdata`, `barbershop-vdnha9_miniodata`,
+declared `external` in the Infra composes). The Keycloak image is built from an inline Dockerfile that clones this
+repository and copies `infra/keycloak-themes/barbershop`. In `docker-compose.prod.yml` the `keycloak` and `minio` services
+sit in the never-enabled `embedded` profile; the local `docker-compose.yml` still runs everything.
+
+This stack is a Dokploy **Compose** app that deploys `main` from GitHub on every push. To release, merge into `main`
 and push; follow the build in the app's **Deployments** tab.
 
 | Dokploy field | Value |
@@ -91,25 +105,28 @@ and push; follow the build in the app's **Deployments** tab.
 | Domains / Isolated Deployments | none / off: routing comes from the labels in `docker-compose.prod.yml` |
 
 Dokploy clones the repository into `/etc/dokploy/compose/barbershop-vdnha9/code` and wipes that folder on every deploy, so
-anything that must persist lives in named volumes or in `../files`. The commands below run from that `code` folder.
+anything that must persist lives in named volumes or in `../files`.
+
+The Keycloak setup scripts in `infra/keycloak` are not mounted into the shared Keycloak. To run one (for example on a
+fresh realm), copy it into the container and run it there:
 
 ```bash
-cd /etc/dokploy/compose/barbershop-vdnha9/code
-alias dc='docker compose -p barbershop-vdnha9 -f docker-compose.yml -f docker-compose.prod.yml'
+KC=$(docker ps -q --filter name=infra-keycloak)
 # point the barbershop-web client at APP_URL (first start on empty volumes, or when the web app's URL changes)
-dc exec -e APP_URL=https://<web app> keycloak bash /opt/keycloak/data/import/setup-web-client.sh
+docker cp infra/keycloak/setup-web-client.sh $KC:/tmp/ && docker exec -e APP_URL=https://<web app> $KC bash /tmp/setup-web-client.sh
 # first start on empty volumes only: align the admin client secret
-dc exec keycloak bash /opt/keycloak/data/import/setup-admin-client.sh
+docker cp infra/keycloak/setup-admin-client.sh $KC:/tmp/ && docker exec -e KEYCLOAK_ADMIN_CLIENT_SECRET=<secret> $KC bash /tmp/setup-admin-client.sh
 # once, on a realm imported before the login theme existed: switch it to the barbershop theme
-dc exec keycloak bash /opt/keycloak/data/import/setup-login-theme.sh
+docker cp infra/keycloak/setup-login-theme.sh $KC:/tmp/ && docker exec $KC bash /tmp/setup-login-theme.sh
 ```
 
 The Keycloak login pages use the `barbershop` theme (`infra/keycloak-themes`): it extends `keycloak.v2` and only
 changes the CSS (the web app's dark entry screen, brand orange, Plus Jakarta Sans and the two poles) and a few
-`pt-AO` texts. It is copied into the Keycloak image at build time, so a theme change ships with the next deploy.
+`pt-AO` texts. It is copied into the shared Keycloak image at build time, so a theme change ships when the Infra
+Keycloak app is deployed again (not with a release of this API).
 
-Keycloak realm changes in `infra/keycloak/realm-barbershop.json` are imported only on a fresh `kcdata` volume, so
-apply them in the admin console or with the setup scripts.
+`infra/keycloak/realm-barbershop.json` is imported only by the local stack on a fresh `kcdata` volume. In production,
+apply realm changes in the admin console or with the setup scripts.
 
 ### Backups
 
@@ -118,7 +135,7 @@ The `backup` service runs `infra/backup/pg-backup.sh` and writes `barbearia-YYYY
 `TZ` (default 02:00, Africa/Luanda), keeping `BACKUP_RETENTION_DAYS` days (default 14).
 
 ```bash
-docker compose run --rm backup once                          # backup now (in production: dc run --rm backup once)
+docker compose run --rm backup once                          # backup now (in production, from the code folder: docker compose -p barbershop-vdnha9 -f docker-compose.yml -f docker-compose.prod.yml run --rm backup once)
 docker compose run --rm --entrypoint pg_restore backup \
   --clean --if-exists -d barbearia /backups/<file>.dump       # restore
 ```
